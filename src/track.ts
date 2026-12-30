@@ -428,17 +428,44 @@ export class Track {
       const exact = st.p.some((p) => p[2]);
       for (const [x, z] of st.p.filter((p) => !!p[2] === exact)) {
         const reach = exact ? 3 : 45, best = new Map<Edge, [number, number]>(), side = new Map<Edge, [number, number]>();
+        let nearest: { e: Edge; d: number; s: number } | null = null;
         for (let i = -1; i <= 1; i++)
           for (let j = -1; j <= 1; j++)
             for (const [e, k] of grid.get(key(x + i * 50, z + j * 50)) ?? []) {
               const d = Math.hypot(e.x[k] - x, e.z[k] - z);
               if (e.shinkansen && !exact) continue;
+              if (d < (nearest?.d ?? 12)) nearest = { e, d, s: e.s[k] };
               const to = e.main ? best : side;
               if (d < reach && d < (to.get(e)?.[0] ?? Infinity)) to.set(e, [d, e.s[k]]);
             }
+        // on a curve, drawn rounder than the map has it, the track may lie a few metres off: take the nearest
+        const { e: off, d, s: along } = (nearest ?? {}) as { e?: Edge; d: number; s: number };
+        if (exact && !best.size && !side.size && off) (off.main ? best : side).set(off, [d, along]);
         for (const [e, [, s]] of best.size || !exact ? best : side) if (!e.stops.some((q) => q.name === st.n)) e.stops.push({ s, name: st.n });
       }
+      const marks = st.p.filter((p) => p[2]);
+      if (marks.length === 1) this.across(st.n, marks[0][0], marks[0][1]);
     }
+  }
+
+  /**
+   * Where trains pass each other on a single line, the map may have the calling point of a station on one of its two
+   * tracks only: the other track of the same line, right beside it, gets one too.
+   */
+  private across(name: string, x: number, z: number) {
+    const own = this.edges.find((e) => e.main && !e.tram && !e.shinkansen && e.name && e.stops.some((q) => q.name === name));
+    if (!own) return;
+    const at = own.stops.find((q) => q.name === name)!.s, k = Math.min(own.x.length - 2, Math.max(0, own.s.findIndex((v) => v >= at)));
+    const dx = own.x[k + 1] - own.x[k], dz = own.z[k + 1] - own.z[k], d = Math.hypot(dx, dz) || 1;
+    let best: { e: Edge; s: number; off: number } | null = null;
+    for (const e of this.edges) {
+      if (!e.main || e.name !== own.name || e.stops.some((q) => q.name === name)) continue;
+      for (let j = 0; j < e.x.length; j++) {
+        const ox = e.x[j] - x, oz = e.z[j] - z, along = Math.abs(ox * dx + oz * dz) / d, off = Math.abs(oz * dx - ox * dz) / d;
+        if (off > 2.5 && off < 14 && along < 4 && along + off < (best?.off ?? Infinity)) best = { e, s: e.s[j], off: along + off };
+      }
+    }
+    best?.e.stops.push({ s: best.s, name });
   }
 
   /**

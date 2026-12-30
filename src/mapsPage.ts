@@ -3,7 +3,7 @@
  * downloaded cell can be run from at once; with two or more chosen (start, destination, then places to go by), the
  * cells along the way that are missing are downloaded.
  */
-import { CLAT, CLON, FIRST_START, cellKey, cellsMiddle, chosenStart, currentStart, listCells, runFrom } from './cells';
+import { CLAT, CLON, FIRST_START, HILLS_START, cellKey, cellsMiddle, chosenStart, currentStart, listCells, runFrom } from './cells';
 import { CAR_COUNTS, LONG_COUNTS, LONG_SPEEDS, TRAIN_COLORS, TRAIN_SPEEDS, byShinkansen, longCars, longSpeed, setTrainCars, setTrainColor, setTrainSpeed, trainCars, trainColor, trainSpeed } from './color';
 import { along, cellsAlong, findRoute, preferred, stationsAlong, type Route } from './route';
 
@@ -383,9 +383,11 @@ async function main() {
     $('resume').hidden = false;
     $('resume').onclick = () => (location.href = 'play.html');
   }
-  $('first').textContent = `青梅線を走る（${FIRST_START.name} → ${FIRST_START.toward}）`;
-  $('first').hidden = !have.has(cellKey(FIRST_START.lat, FIRST_START.lon)) || (!$('resume').hidden && last?.name === FIRST_START.name && last?.toward === FIRST_START.toward);
-  $('first').onclick = () => runFrom(FIRST_START);
+  for (const [id, label, s] of [['first', '青梅線を走る', FIRST_START], ['hills', '山の区間から走る', HILLS_START]] as const) {
+    $(id).textContent = `${label}（${s.name} → ${s.toward}）`;
+    $(id).hidden = !have.has(cellKey(s.lat, s.lon));
+    $(id).onclick = () => runFrom(s);
+  }
   $('clear').onclick = () => {
     chosen = [];
     plan();

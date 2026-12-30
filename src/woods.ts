@@ -7,7 +7,7 @@ import * as THREE from './engine';
 import { mergeGeometries } from './engine';
 import { CONIFER, OPEN, chance, wooded } from './land';
 
-const STEP = 8; // metres between trees near the track
+const STEP = 7.5; // metres between trees near the track
 const CLOSE = 130; // that near it; further out they are fewer and larger
 const BANK = 45; // the bank below the line where trees are kept low
 
@@ -86,7 +86,7 @@ export class Woods {
         }
         if (site.taken(x, z)) continue;
         const colors = kind ? LEAVES : CEDARS;
-        trees[kind].push({ x, y: y - 0.4, z, h, w: h * (0.85 + at(6) * 0.4) * (close ? 1 : 1.5), turn: at(7) * 6.3, color: colors[Math.floor(at(8) * colors.length)] });
+        trees[kind].push({ x, y: y - 0.4, z, h, w: h * (1.05 + at(6) * 0.45) * (close ? 1 : 1.55), turn: at(7) * 6.3, color: colors[Math.floor(at(8) * colors.length)] });
       }
     const place = new THREE.Object3D(), color = new THREE.Color();
     return trees.flatMap((list, kind) => {

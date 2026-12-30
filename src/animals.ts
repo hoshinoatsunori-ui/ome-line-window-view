@@ -9,7 +9,7 @@ import { OPEN, WATER, wooded } from './land';
 import type { Scenery } from './scenery';
 import type { Track } from './track';
 
-const EVERY = 330, HERONS = 700; // metres at least between one place with animals and the next
+const EVERY = 240, HERONS = 700; // metres at least between one place with animals and the next
 const SHOWN = 550, GONE = 700; // metres from the train
 const SPOTTED = 170, PASSED = 12; // metres ahead of it at which they are announced, and at which it is too late
 const SHY = 55; // metres at which the timid ones run
@@ -37,7 +37,7 @@ interface Kind {
 }
 
 /** The size of each is about that of life; they are drawn LARGER so as to be made out from a moving train. */
-const LARGER = 1.25;
+const LARGER = 1.5;
 export const KINDS: Kind[] = [
   { name: 'ニホンジカ', icon: '🦌', weight: 5, group: [2, 5], tall: 0.85, long: 1.25, wide: 0.38, neck: 0.36, coat: 0xa8662e, belly: 0xd9bd94, face: 0x8a5228, legs: 0x7a4b28, pose: 'graze', flees: 9 },
   { name: 'ニホンザル', icon: '🐒', weight: 4, group: [3, 7], tall: 0.42, long: 0.5, wide: 0.3, neck: 0.1, coat: 0x9a8a72, belly: 0xb8ab95, face: 0xd4604e, legs: 0x857660, pose: 'sit', flees: 0 },
@@ -168,7 +168,7 @@ export class Animals {
         if (!taken(x, z, false)) {
           const side = Math.random() < 0.5 ? 1 : -1;
           search: for (const s of [side, -side])
-            for (const off of [20, 25, 31]) {
+            for (const off of [16, 20, 25, 31]) {
               const px = x - dz * off * s, pz = z + dx * off * s, rise = area.height(px, pz) - rail, cover = area.cover(px, pz);
               if ((!wooded(cover) && cover !== OPEN) || rise < -6 || rise > 9 || !this.open(px, pz, x, z, rail) || this.trackNear(px, pz)) continue;
               this.add(px, pz, x, z, dx, dz, false);
@@ -290,15 +290,22 @@ export class Animals {
   }
 
   /** The middle of the animals nearest to a passenger on one side, for looking at them: within `range` metres and not yet left behind. */
-  nearest(at: { x: number; z: number }, heading: { x: number; z: number }, side: number, range: number) {
+  nearest(at: { x: number; y: number; z: number }, heading: { x: number; z: number }, side: number, range: number) {
     let best: { x: number; y: number; z: number; d: number } | null = null;
     for (const p of this.places) {
-      const b = p.beasts[0];
+      const b = p.beasts.find((o) => o.ran < 12);
       if (!b) continue;
       const vx = b.x - at.x, vz = b.z - at.z, d = Math.hypot(vx, vz), along = vx * heading.x + vz * heading.z, right = vz * heading.x - vx * heading.z;
-      if (d < range && along > -d * 0.5 && right * side > 6 && (!best || d < best.d)) best = { x: b.x, y: b.group.position.y + 0.8, z: b.z, d };
+      if (d < range && along > -d * 0.5 && right * side > 6 && (!best || d < best.d) && this.seen(at, b)) best = { x: b.x, y: b.group.position.y + 0.8, z: b.z, d };
     }
     return best;
+  }
+
+  /** Whether no ground stands between a passenger and an animal. */
+  private seen(at: { x: number; y: number; z: number }, b: Beast) {
+    const from = at.y + 2.7, to = b.group.position.y + 0.8;
+    for (let f = 0.1; f < 0.95; f += 0.1) if (this.scenery.surface(at.x + (b.x - at.x) * f, at.z + (b.z - at.z) * f) > from + (to - from) * f) return false;
+    return true;
   }
 
   /** `train`: its front, the way it heads, how fast it goes and whether it is in a tunnel. */

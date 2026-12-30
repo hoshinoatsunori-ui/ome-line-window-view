@@ -7,6 +7,7 @@ import { mergeGeometries } from './engine';
 import type { Area } from './area';
 import { localRoad, noEdits, roadRaise, toLocal, type Edits } from './edits';
 import { platformHalf, type Edge, type Track } from './track';
+import { CONIFER, OPEN, WATER, WOOD } from './land';
 import { canvasTexture, type Materials } from './textures';
 import { lineColor } from './train';
 import { Woods } from './woods';
@@ -15,6 +16,12 @@ const NEAR = 700, FAR = 2200; // metres: sharp photo and buildings within NEAR (
 const GRID = 48; // terrain squares along a tile
 const PHOTO = 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto';
 const GAUGE = 1.067, STANDARD_GAUGE = 1.435;
+
+const COVERS = 50; // squares of land cover along a tile, about 10 m each
+const TINT: Record<number, [string, number]> = { [WOOD]: ['#465c2c', 0.62], [CONIFER]: ['#3d5229', 0.62], [OPEN]: ['#76904a', 0.4], [WATER]: ['#3f7077', 0.35] };
+const VERGE: [string, number] = ['#71874a', 0.5];
+const COTTAGE = 9; // metres: a four-cornered house no taller than this, with woods about, has a pitched roof
+const TILES = [0x4a4e55, 0x3d4046, 0x5b4a3e, 0x6b3f33, 0x44566b]; // of its roof
 
 interface Sample { e: Edge; k: number }
 interface Tile {
@@ -370,11 +377,32 @@ export class Scenery {
     g.setAttribute('uv', new THREE.BufferAttribute(open.uv, 2));
     g.setIndex(new THREE.BufferAttribute(open.idx, 1));
     g.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ color: 0x8a8f80, roughness: 1 });
+    // until the photo comes, and where it does not, the ground has the colours of what covers it
+    const map = canvasTexture(COVERS, COVERS, (c) => c.drawImage(this.covers(t, true), 0, 0), false);
+    const material = new THREE.MeshStandardMaterial({ map, roughness: 1 });
     this.mesh(t, g, material);
-    t.disposables.push(material);
+    t.disposables.push(material, map);
     this.drape(t, material, false);
     this.rails(t);
+  }
+
+  /** What covers a tile, as a picture: thin enough to lay over the photo, or on its own. */
+  private covers(t: Tile, solid: boolean) {
+    const b = this.area.tileBounds(t.tx, t.ty), c = document.createElement('canvas');
+    c.width = c.height = COVERS;
+    const g = c.getContext('2d')!;
+    if (solid) (g.fillStyle = '#8a8f80'), g.fillRect(0, 0, COVERS, COVERS);
+    for (let i = 0; i < COVERS; i++)
+      for (let j = 0; j < COVERS; j++) {
+        const x = b.x0 + ((b.x1 - b.x0) * (i + 0.5)) / COVERS, z = b.z0 + ((b.z1 - b.z0) * (j + 0.5)) / COVERS;
+        // among the woods, what the map says nothing of is mostly grass and gardens
+        const [color, over] = TINT[this.area.cover(x, z)] ?? (this.rural(x, z) ? VERGE : []);
+        if (!color) continue;
+        g.globalAlpha = solid ? 1 : over!;
+        g.fillStyle = color;
+        g.fillRect(i, j, 1, 1);
+      }
+    return c;
   }
 
   /** Put the aerial photo on a tile: its own picture from afar, sixteen sharper ones pieced together close by. */
@@ -388,6 +416,8 @@ export class Scenery {
     g.fillStyle = '#5c7385';
     g.fillRect(0, 0, c.width, c.height);
     pictures.forEach((p, k) => p && g.drawImage(p, (k % n) * 256, Math.floor(k / n) * 256));
+    // the photo is pale and blurred from as near as the track: woods and meadows are given their green back
+    g.drawImage(this.covers(t, false), 0, 0, c.width, c.height);
     const map = new THREE.CanvasTexture(c);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 16;
@@ -746,6 +776,13 @@ export class Scenery {
     return m;
   }
 
+  /** Whether there are woods close about a house. */
+  private rural(x: number, z: number) {
+    let n = 0;
+    for (const r of [120, 260]) for (let a = 0; a < 8; a++) if ([WOOD, CONIFER].includes(this.area.cover(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r))) n++;
+    return n >= 3;
+  }
+
   private houses(t: Tile, list: number[][]) {
     const wall = { pos: [] as number[], nrm: [] as number[], uv: [] as number[], col: [] as number[] };
     const roof = { pos: [] as number[], nrm: [] as number[], col: [] as number[] };
@@ -800,6 +837,25 @@ export class Scenery {
             wall.col.push(color.r, color.g, color.b);
           }
         }
+      }
+      if (n === 4 && top - base < COTTAGE && this.rural(cx, cz)) {
+        // the ridge runs the long way, over the middle of the two short sides
+        const c = [0, 1, 2, 3].map((i) => [p[i * 2], p[i * 2 + 1]]), side = (i: number) => Math.hypot(c[(i + 1) % 4][0] - c[i][0], c[(i + 1) % 4][1] - c[i][1]);
+        const q = side(0) + side(2) >= side(1) + side(3) ? c : [c[1], c[2], c[3], c[0]], low = q.map(([x, z]) => [x, top, z]);
+        const across = Math.min(side(0) + side(2), side(1) + side(3)) / 2, up = top + Math.min(3, across * 0.3);
+        const r1 = [(q[1][0] + q[2][0]) / 2, up, (q[1][1] + q[2][1]) / 2], r0 = [(q[3][0] + q[0][0]) / 2, up, (q[3][1] + q[0][1]) / 2];
+        const tile = new THREE.Color(TILES[Math.abs(Math.round(cx * 3 + cz * 5)) % TILES.length]);
+        const face = (a: number[], b: number[], d: number[], paint: THREE.Color) => {
+          const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+          let m = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          // outwards: up, and away from the middle of the house
+          const out = m[1] * 2 + m[0] * ((a[0] + b[0] + d[0]) / 3 - cx) + m[2] * ((a[2] + b[2] + d[2]) / 3 - cz), long = Math.hypot(...m) || 1;
+          m = m.map((w) => (out < 0 ? -w : w) / long);
+          for (const w of out < 0 ? [a, d, b] : [a, b, d]) roof.pos.push(...w), roof.nrm.push(...m), roof.col.push(paint.r, paint.g, paint.b);
+        };
+        face(low[0], low[1], r1, tile), face(low[0], r1, r0, tile), face(low[2], low[3], r0, tile), face(low[2], r0, r1, tile);
+        face(low[1], low[2], r1, color), face(low[3], low[0], r0, color);
+        continue;
       }
       const outline: THREE.Vector2[] = [];
       for (let i = 0; i < n; i++) outline.push(new THREE.Vector2(p[i * 2], p[i * 2 + 1]));

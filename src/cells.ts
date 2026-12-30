@@ -45,6 +45,9 @@ export function cellsMiddle(keys: string[]) {
   return { lat: ((Math.min(...rows) + Math.max(...rows) + 1) / 2) * CLAT, lon: ((Math.min(...columns) + Math.max(...columns) + 1) / 2) * CLON };
 }
 
+/** The same, from where the hills begin. */
+export const HILLS_START: Start = { ...FIRST_START, name: '青梅', lat: 35.7904, lon: 139.2582, stops: FIRST_START.stops!.slice(FIRST_START.stops!.indexOf('青梅')) };
+
 export const cellKey = (lat: number, lon: number) => `${Math.floor(lat / CLAT)}_${Math.floor(lon / CLON)}`;
 
 export async function listCells(): Promise<Set<string>> {

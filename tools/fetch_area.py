@@ -441,6 +441,8 @@ def bake(wanted, rail, cross, road, house):
                   'o': one_way(t), 'n': el['nodes'], 'p': flat(geometry)}
         for c in touched(geometry, wanted):
             out[c]['roads'][el['id']] = record
+    ground = {c: elevation(c) for c in out}
+    hilly = {c: ground[c].max() - ground[c].min() > 1500 for c in out}
     for el in house:
         t = el.get('tags', {})
         if t.get('building') in ('roof', 'carport') or str(t.get('layer', '0')).startswith('-'):
@@ -462,7 +464,8 @@ def bake(wanted, rail, cross, road, house):
                 h = float(t['height'].replace('m', '')) if 'height' in t else float(t['building:levels']) * 3.3 + 1.5
             except (KeyError, ValueError):
                 r = (el['id'] * 2654435761 % 1000) / 1000  # steady guess from the id
-                h = 6 + r * (6 if abs(area) < 150 else 14 if abs(area) < 800 else 20)
+                small = 5.5 + r * (1.5 if abs(area) < 250 else 4)  # a house in the hills has two floors at most
+                h = small if hilly[c] else 6 + r * (6 if abs(area) < 150 else 14 if abs(area) < 800 else 20)
             out[c]['houses'][el['type'], el['id'], number] = [round(min(h, 300) * 10)] + [
                 v for _, _, g in pts for v in (round((g['lat'] - c[0] * CLAT) * 1e6), round((g['lon'] - c[1] * CLON) * 1e6))]
 
@@ -470,7 +473,7 @@ def bake(wanted, rail, cross, road, house):
     for c, data in out.items():
         key = f'{c[0]}_{c[1]}'
         path = os.path.join(CELLS, key)
-        elevation(c).tofile(path + '.dem')
+        ground[c].tofile(path + '.dem')
         with open(path + '.bld.json', 'w') as f:
             json.dump(list(data['houses'].values()), f, separators=(',', ':'))
         # written last: a cell with this file is complete

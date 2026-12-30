@@ -11,8 +11,9 @@
       button { font: inherit; background: #222a38; color: #fff; border: 1px solid #44506a; border-radius: 6px; padding: 2px 10px; }
       button:disabled { opacity: 0.4; }
       select { font: inherit; background: #222a38; color: #fff; border: 1px solid #44506a; border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
-      #resume, #first { width: 100%; margin-bottom: 8px; }
+      #resume, #first, #hills { width: 100%; margin-bottom: 8px; }
       #first { background: #b4501a; border-color: #ffb27a; }
+      #hills { background: #1f7a45; border-color: #8fd6a4; }
       #colors button { width: 22px; height: 22px; padding: 0; margin: 2px 4px 2px 0; border-radius: 50%; cursor: pointer; }
       #colors button.on { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
       #panel { right: 12px; top: 12px; width: 280px; max-height: calc(100vh - 70px); overflow: auto; }
@@ -35,6 +36,7 @@
     <div class="box" id="panel">
       <button id="resume" hidden></button>
       <button id="first" hidden></button>
+      <button id="hills" hidden></button>
       <div id="hint"></div>
       <div id="pair"></div>
       <div><button id="run" hidden>ここから走る</button> <button id="get" hidden>ダウンロード</button> <button id="clear" hidden>選び直す</button></div>
