@@ -9,6 +9,7 @@ import { localRoad, noEdits, roadRaise, toLocal, type Edits } from './edits';
 import { platformHalf, type Edge, type Track } from './track';
 import { canvasTexture, type Materials } from './textures';
 import { lineColor } from './train';
+import { Woods } from './woods';
 
 const NEAR = 700, FAR = 2200; // metres: sharp photo and buildings within NEAR (buildings a bit beyond), ground out to FAR
 const GRID = 48; // terrain squares along a tile
@@ -61,6 +62,9 @@ export class Scenery {
   private sincePlan = 1e9;
   private queue: (() => void)[] = [];
   buildings = 0;
+  private woods = new Woods();
+  /** Places kept free of trees (see animals.ts). */
+  clearing: (x: number, z: number) => boolean = () => false;
   private signs = new Map<string, THREE.Material>(); // one picture for each station and line colour
 
   private removed: [number, number][];
@@ -182,6 +186,13 @@ export class Scenery {
       if (across > 0.5 && Math.abs(dz * nx - dx * nz) <= 3) out = Math.min(out, across - 1.9);
     });
     return out;
+  }
+
+  /** Whether any track comes within `r` metres of a place. */
+  trackWithin(x: number, z: number, r: number) {
+    let hit = false;
+    this.around(x, z, r, () => (hit = true));
+    return hit;
   }
 
   /** Whether a pier at a sample would stand on a track running underneath. */
@@ -506,11 +517,52 @@ export class Scenery {
     const ways: number[][] = await this.area.tile('roads', t.tx, t.ty);
     if (!t.dead && Array.isArray(ways)) this.queue.push(() => !t.dead && this.roads(t, ways));
     const list: number[][] = await this.area.tile('buildings', t.tx, t.ty);
-    if (!t.dead && Array.isArray(list)) this.queue.push(() => !t.dead && this.houses(t, list));
+    if (t.dead || !Array.isArray(list)) return;
+    this.queue.push(() => !t.dead && this.houses(t, list));
+    this.queue.push(() => !t.dead && this.trees(t, Array.isArray(ways) ? ways : [], list));
+  }
+
+  /** Trees where nothing else stands. */
+  private trees(t: Tile, ways: number[][], houses: number[][]) {
+    const b = this.area.tileBounds(t.tx, t.ty), SQUARE = 4, full = new Set<string>();
+    const fill = (x0: number, z0: number, x1: number, z1: number) => {
+      for (let i = Math.floor(x0 / SQUARE); i <= Math.floor(x1 / SQUARE); i++) for (let j = Math.floor(z0 / SQUARE); j <= Math.floor(z1 / SQUARE); j++) full.add(`${i},${j}`);
+    };
+    for (const [, ...p] of houses) {
+      const x = p.filter((_v, i) => i % 2 === 0).map((v) => v / 10), z = p.filter((_v, i) => i % 2).map((v) => v / 10);
+      fill(Math.min(...x) - 2, Math.min(...z) - 2, Math.max(...x) + 2, Math.max(...z) + 2);
+    }
+    // the points of a road are at most 8 m apart
+    for (const [w, , ...p] of ways)
+      for (let i = 0; i < p.length; i += 3)
+        for (const f of i + 3 < p.length ? [0, 0.5] : [0]) {
+          const x = (p[i] + ((p[i + 3] ?? 0) - p[i]) * f) / 10, z = (p[i + 1] + ((p[i + 4] ?? 0) - p[i + 1]) * f) / 10, r = w / 20 + 2;
+          fill(x - r, z - r, x + r, z + r);
+        }
+    const line: [number, number][] = [];
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) (this.samples.get(`${t.tx + i}_${t.ty + j}`) ?? []).forEach(({ e, k }) => k % 5 === 0 && line.push([e.x[k], e.z[k]]));
+    const made = this.woods.plant({
+      tx: t.tx, ty: t.ty, ...b, line,
+      cover: (x, z) => this.area.cover(x, z),
+      ground: (x, z) => Math.min(this.surface(x, z), this.ground(x, z)),
+      track: (x, z, within) => {
+        let best: { d: number; y: number } | null = null;
+        this.around(x, z, within, ({ e, k }, d) => {
+          if ((!best || d < best.d) && this.area.height(e.x[k], e.z[k]) - e.y[k] < 7) best = { d, y: e.y[k] };
+        });
+        return best;
+      },
+      taken: (x, z) => full.has(`${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`) || this.clearing(x, z) || this.halts.some((h) => Math.hypot(h.x - x, h.z - z) < 25),
+    });
+    for (const mesh of made) {
+      t.group.add(mesh);
+      t.disposables.push(mesh);
+    }
   }
 
   /** The ground as its mesh draws it, but not dug out for the track: a road carries on over a cutting. */
-  private surface(x: number, z: number) {
+  surface(x: number, z: number) {
     const [tx, ty] = this.area.tileAt(x, z), b = this.area.tileBounds(tx, ty);
     const u = ((x - b.x0) / (b.x1 - b.x0)) * GRID, v = ((z - b.z0) / (b.z1 - b.z0)) * GRID;
     const i = Math.min(GRID - 1, Math.floor(u)), j = Math.min(GRID - 1, Math.floor(v)), fu = u - i, fv = v - j;

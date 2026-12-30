@@ -3,7 +3,7 @@
  * downloaded cell can be run from at once; with two or more chosen (start, destination, then places to go by), the
  * cells along the way that are missing are downloaded.
  */
-import { CLAT, CLON, cellKey, chosenStart, currentStart, listCells, runFrom } from './cells';
+import { CLAT, CLON, FIRST_START, cellKey, cellsMiddle, chosenStart, currentStart, listCells, runFrom } from './cells';
 import { CAR_COUNTS, LONG_COUNTS, LONG_SPEEDS, TRAIN_COLORS, TRAIN_SPEEDS, byShinkansen, longCars, longSpeed, setTrainCars, setTrainColor, setTrainSpeed, trainCars, trainColor, trainSpeed } from './color';
 import { along, cellsAlong, findRoute, preferred, stationsAlong, type Route } from './route';
 
@@ -12,7 +12,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const DLAT = CLAT * 10, DLON = CLON * 10;
 const GRID_FROM = 9; // the zoom at which squares can be picked
 const MAX_CELLS = 150;
-const BUNDLED = '198_635'; // the square whose lines and stations come with the app
+const BUNDLED = ['198_632', '198_633']; // the squares whose lines and stations come with the app
 const MAX_CHOSEN = 8;
 const TILE = 'https://cyberjapandata.gsi.go.jp/xyz/pale';
 
@@ -30,7 +30,7 @@ const km = (a: Station, b: { lat: number; lon: number }) => Math.hypot((a.lat - 
 async function main() {
   const canvas = $<HTMLCanvasElement>('map');
   let have = await listCells();
-  const here = currentStart();
+  const start = currentStart(), here = start.way?.length ? cellsMiddle(start.way) : start;
   const view = { x: worldX(here.lon), y: worldY(here.lat), zoom: 11 };
   const cells = new Map<string, Cell>();
   let chosen: Station[] = [], server = false, busy = false, asked = false;
@@ -40,7 +40,7 @@ async function main() {
   // ---------------- what has been fetched
   const loadCells = async () => {
     const keys: string[] = await fetch('overview/index.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
-    await Promise.all([...new Set([BUNDLED, ...keys])].filter((k) => !cells.has(k)).map(async (k) => {
+    await Promise.all([...new Set([...BUNDLED, ...keys])].filter((k) => !cells.has(k)).map(async (k) => {
       const cell = await fetch(`overview/${k}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (cell) cells.set(k, cell);
     }));
@@ -383,6 +383,9 @@ async function main() {
     $('resume').hidden = false;
     $('resume').onclick = () => (location.href = 'play.html');
   }
+  $('first').textContent = `青梅線を走る（${FIRST_START.name} → ${FIRST_START.toward}）`;
+  $('first').hidden = !have.has(cellKey(FIRST_START.lat, FIRST_START.lon)) || (!$('resume').hidden && last?.name === FIRST_START.name && last?.toward === FIRST_START.toward);
+  $('first').onclick = () => runFrom(FIRST_START);
   $('clear').onclick = () => {
     chosen = [];
     plan();

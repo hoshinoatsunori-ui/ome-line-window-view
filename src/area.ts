@@ -33,6 +33,9 @@ export class Area {
     this.mlon = 111320 * Math.cos((lat * Math.PI) / 180);
   }
 
+  /** What the ground at (x, z) is covered with (see land.ts and world.ts). */
+  cover: (x: number, z: number) => number = () => 0;
+
   /** Whether (x, z) lies in a cell that is loaded (see world.ts). */
   covers: (x: number, z: number) => boolean = () => true;
 

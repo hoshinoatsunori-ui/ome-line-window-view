@@ -13,10 +13,12 @@ loads together (src/world.ts), so that they meet without a step.
   <i>_<j>.json       track ways, stations, what the track crosses, main roads (positions as latitude, longitude)
   <i>_<j>.dem        int16 little-endian, decimetres, DEM + 1 rows (south to north) of DEM + 1 samples
   <i>_<j>.bld.json   buildings: [height dm, then latitude and longitude from the cell corner in 1e-6 degrees ...]
+  <i>_<j>.land       uint8, what covers the ground: LAND rows (south to north) of LAND squares (see COVER)
+  scenery.json       cells that have only .dem and .land: hills seen from the line, with no line of their own
 """
-import argparse, io, json, math, os, time, urllib.parse, urllib.request
+import argparse, io, json, math, os, re, time, urllib.parse, urllib.request
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CELLS = os.path.join(ROOT, 'public', 'cells')
@@ -25,12 +27,19 @@ UA = {'User-Agent': 'open-world-map-baker/1.0'}
 HOSTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
 CLAT, CLON = 0.018, 0.022  # one cell, about 2 km: the same numbers are in src/cells.ts
 DEM = 200  # elevation intervals along a cell side
+LAND = 200  # squares of land cover along a cell side, about 10 m each
+SEEN = 2200  # hills this close to the track are drawn (FAR in src/scenery.ts)
+HILLY = 60  # a cell beside the line is worth having for its view when its ground rises this much
 CORRIDOR = 500  # roads and buildings this close to the track are kept
 MLAT = 110920.0
 
 BRIDGE, TUNNEL, EMBANKMENT, CUTTING, VIADUCT, TRAM = 1, 2, 4, 8, 16, 32
 # how wide each class of road is drawn when the map does not give its lanes, and which lies on top
 ROADS = {'motorway': (9.0, 4), 'trunk': (13.0, 3), 'primary': (12.0, 3), 'secondary': (10.0, 2), 'tertiary': (7.5, 1)}
+# what the land is covered with: 0 for anything else. The same numbers are in src/land.ts
+WOOD, OPEN, WATER, CONIFER = 1, 2, 3, 4
+COVER = {'wood': WOOD, 'forest': WOOD, 'scrub': OPEN, 'grassland': OPEN, 'heath': OPEN, 'grass': OPEN, 'meadow': OPEN, 'farmland': OPEN,
+         'orchard': OPEN, 'water': WATER, 'riverbank': WATER}
 RAILS = '"railway"~"^(rail|light_rail|monorail|tram)$"'
 
 
@@ -80,12 +89,12 @@ def layer_of(tags, tunnel, bridge):
     return max(-5, min(5, layer))
 
 
-def outlines(el):
-    """The outer rings of a building: a closed way, or a multipolygon's outer ways joined end to end."""
+def outlines(el, inner=False):
+    """The outer rings of an area: a closed way, or a multipolygon's outer ways joined end to end. Or its holes."""
     if el['type'] == 'way':
-        return [el.get('geometry', [])]
+        return [] if inner else [el.get('geometry', [])]
     parts = [[(g['lat'], g['lon']) for g in m['geometry'] if g] for m in el.get('members', [])
-             if m.get('type') == 'way' and m.get('role') != 'inner' and m.get('geometry')]
+             if m.get('type') == 'way' and (m.get('role') == 'inner') == inner and m.get('geometry')]
     rings = []
     while parts:
         ring = parts.pop()
@@ -268,6 +277,80 @@ def elevation(cell):
     return np.round((top * (1 - fy) + bottom * fy) * 10).astype('<i2')
 
 
+def cover(tags):
+    """What an area of the map is covered with, or 0 where it says nothing of use."""
+    kind = COVER.get(tags.get('natural')) or COVER.get(tags.get('landuse')) or COVER.get(tags.get('waterway')) or 0
+    return CONIFER if kind == WOOD and tags.get('leaf_type') == 'needleleaved' else kind
+
+
+def paint(cell, areas):
+    """The land cover of a cell. Open ground lies over woods, and water over both."""
+    i, j = cell
+    place = lambda ring: [((g['lon'] / CLON - j) * LAND, (g['lat'] / CLAT - i) * LAND) for g in ring]
+    picture = Image.new('L', (LAND, LAND), 0)
+    for kind, box, outer, inner in sorted(areas, key=lambda a: {WOOD: 0, CONIFER: 1, OPEN: 2, WATER: 3}[a[0]]):
+        if box[0] > (i + 1) * CLAT or box[2] < i * CLAT or box[1] > (j + 1) * CLON or box[3] < j * CLON:
+            continue
+        mask = Image.new('L', (LAND, LAND), 0)
+        for rings, value in ((outer, 255), (inner, 0)):
+            for ring in rings:
+                ImageDraw.Draw(mask).polygon(place(ring), fill=value)
+        picture.paste(kind, mask=mask)
+    return np.asarray(picture, np.uint8)
+
+
+def land(cells):
+    """Write the land cover of cells that have none yet."""
+    cells = {c for c in cells if not os.path.exists(os.path.join(CELLS, f'{c[0]}_{c[1]}.land'))}
+    if not cells:
+        return
+    rows, cols = [c[0] for c in cells], [c[1] for c in cells]
+    parts = [b for b in chunks((min(rows), min(cols), max(rows), max(cols)), 4)
+             if any(b[0] - 1e-9 <= (i + 0.5) * CLAT <= b[2] and b[1] - 1e-9 <= (j + 0.5) * CLON <= b[3] for i, j in cells)]
+    areas = {}
+    kinds = {k: '|'.join(v) for k, v in (('natural', ('wood', 'scrub', 'grassland', 'heath', 'water')),
+                                        ('landuse', ('forest', 'grass', 'meadow', 'farmland', 'orchard')), ('waterway', ('riverbank',)))}
+    for n, b in enumerate(parts):
+        box = ','.join(f'{v:.5f}' for v in b)
+        query = '[out:json][timeout:180][maxsize:536870912];(' + ''.join(
+            f'way["{k}"~"^({v})$"]({box});relation["type"="multipolygon"]["{k}"~"^({v})$"]({box});' for k, v in kinds.items()) + ');out body geom;'
+        for el in overpass('c_land_' + '_'.join(f'{v:.3f}' for v in b) + '.json', query):
+            kind, outer = cover(el.get('tags', {})), [o for o in outlines(el) if len(o) >= 4]
+            if kind and outer:
+                lats, lons = [g['lat'] for o in outer for g in o], [g['lon'] for o in outer for g in o]
+                areas[el['type'], el['id']] = (kind, (min(lats), min(lons), max(lats), max(lons)), outer, [o for o in outlines(el, True) if len(o) >= 4])
+        print(f'    森と水 {n + 1}/{len(parts)}', flush=True)
+    for c in cells:
+        paint(c, areas.values()).tofile(os.path.join(CELLS, f'{c[0]}_{c[1]}.land'))
+
+
+def saved():
+    """The cells that are complete."""
+    return {tuple(int(v) for v in n[:-5].split('_')) for n in os.listdir(CELLS) if re.fullmatch(r'\d+_\d+\.json', n)}
+
+
+def scenery():
+    """The hills that are seen from the track of the saved cells but lie outside them: only their ground and woods."""
+    have, near = saved(), set()
+    for c in have:
+        with open(os.path.join(CELLS, f'{c[0]}_{c[1]}.json'), encoding='utf-8') as f:
+            for way in json.load(f)['rail']:
+                for lat, lon in zip(way['p'][::2], way['p'][1::2]):
+                    a, o = SEEN / MLAT, SEEN / mlon(lat)
+                    near.update(cells_in(lat - a, lon - o, lat + a, lon + o))
+    kept = []
+    for c in sorted(near - have):
+        ground = elevation(c)
+        if ground.max() - ground.min() >= HILLY * 10:
+            ground.tofile(os.path.join(CELLS, f'{c[0]}_{c[1]}.dem'))
+            kept.append(c)
+    print(f'周りの山 {len(kept)} マス', flush=True)
+    land(have | set(kept))
+    with open(os.path.join(CELLS, 'scenery.json'), 'w') as f:
+        json.dump([f'{i}_{j}' for i, j in kept], f)
+    print('完了: 周りの山と森', flush=True)
+
+
 def one_way(tags):
     """1 where a road may only be driven along its points, -1 only against them, 0 either way."""
     value = tags.get('oneway')
@@ -287,7 +370,7 @@ def add_oneway():
                 tags.update((el['id'], el.get('tags', {})) for el in json.load(f)['elements'])
     cells = {}
     for name in os.listdir(CELLS):
-        if name.endswith('.json') and not name.endswith('.bld.json') and name != 'index.json':
+        if re.fullmatch(r'\d+_\d+\.json', name):
             with open(os.path.join(CELLS, name), encoding='utf-8') as f:
                 data = json.load(f)
             if any('o' not in way for way in data['roads']):
@@ -395,7 +478,7 @@ def bake(wanted, rail, cross, road, house):
             json.dump({'rail': list(data['rail'].values()), 'stations': data['stations'], 'cross': list(data['cross'].values()),
                        'roads': list(data['roads'].values())}, f, ensure_ascii=False, separators=(',', ':'))
     with open(os.path.join(CELLS, 'index.json'), 'w') as f:
-        json.dump(sorted(n[:-5] for n in os.listdir(CELLS) if n.endswith('.json') and not n.endswith('.bld.json') and n != 'index.json'), f)
+        json.dump(sorted(f'{i}_{j}' for i, j in saved()), f)
 
 
 def chunks(box, step):
@@ -439,6 +522,7 @@ def fetch(wanted):
            f'relation(around.r:{CORRIDOR})["building"]["type"="multipolygon"]({text(b)}););out body geom;', house)
     print('標高（国土地理院）とまとめ', flush=True)
     bake(wanted, rail, cross, road, house)
+    land(wanted)
     print(f'完了: {len(wanted)} マス', flush=True)
 
 
@@ -446,6 +530,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cells', help='cells to fetch, as I_J,I_J,...')
     ap.add_argument('--overview', metavar='I_J', help='only the lines and stations of one square of the map page')
+    ap.add_argument('--scenery', action='store_true', help='add the woods, and the hills seen from the line, to the saved cells')
     ap.add_argument('--oneway', action='store_true', help='add one-way directions to cells fetched before they were kept')
     ap.add_argument('--station', help='the cells around this station')
     ap.add_argument('--near', default='35.681,139.767', help='lat,lon: which station is meant when several share the name')
@@ -456,6 +541,8 @@ def main():
     os.makedirs(CACHE, exist_ok=True)
     if args.oneway:
         return add_oneway()
+    if args.scenery:
+        return scenery()
     if args.overview:
         return overview(args.overview)
     if args.cells:

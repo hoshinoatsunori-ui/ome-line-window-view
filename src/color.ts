@@ -5,20 +5,20 @@ export const TRAIN_COLORS: [string, number][] = [
 ];
 const KEY = 'railway.color';
 
-export function trainColor(otherwise = TRAIN_COLORS[0][1]) {
+export function trainColor(otherwise = 0xf37a1f) {
   const kept = Number(localStorage.getItem(KEY) ?? NaN);
   return TRAIN_COLORS.some(([, c]) => c === kept) ? kept : otherwise;
 }
 
 export const setTrainColor = (color: number) => localStorage.setItem(KEY, String(color));
 
-/** How many cars that train has. Ten fill a platform from end to end. A tram is always one. */
+/** How many cars that train has: four at first, as between Ome and Okutama. Ten fill a platform from end to end. A tram is always one. */
 export const CAR_COUNTS = [1, 2, 3, 4, 6, 8, 10];
 const CARS = 'railway.cars';
 
 export function trainCars() {
   const kept = Number(localStorage.getItem(CARS) ?? NaN);
-  return CAR_COUNTS.includes(kept) ? kept : 6;
+  return CAR_COUNTS.includes(kept) ? kept : 4;
 }
 
 export const setTrainCars = (count: number) => localStorage.setItem(CARS, String(count));

@@ -3,7 +3,8 @@
  * their bridges, ground and buildings. Heights are decided over the whole of it, so cells meet without a step.
  */
 import { Area, type Network } from './area';
-import { CLAT, CLON, currentStart, listCells } from './cells';
+import { CLAT, CLON, cellsMiddle, currentStart, listCells, listScenery } from './cells';
+import { LAND } from './land';
 import type { RoadNet } from './roadcars';
 
 /** Cells with their middle this far from the start, east-west and north-south, are loaded: about 15 km across. */
@@ -106,16 +107,23 @@ class Queue {
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export async function loadArea(): Promise<{ area: Area; network: Network; roadNet: RoadNet }> {
-  const start = currentStart(), { lat, lon } = start;
+  const start = currentStart();
+  // a long way is measured from its middle, not its start: the ground is a square about there, half as wide that way
+  const { lat, lon } = start.way?.length ? cellsMiddle(start.way) : start;
   const mlon = 111320 * Math.cos((lat * Math.PI) / 180);
   const x = (o: number) => (o - lon) * mlon, z = (a: number) => (lat - a) * M_LAT;
 
-  const cells = [...(await listCells())].map((key) => {
+  const placed = (key: string) => {
     const [i, j] = key.split('_').map(Number);
     return { key, i, j, cx: x((j + 0.5) * CLON), cz: z((i + 0.5) * CLAT) };
-  }).filter((c) => (Math.abs(c.cx) <= REACH && Math.abs(c.cz) <= REACH) || start.way?.includes(c.key));
-  if (!cells.length) throw new Error('この場所の地図がありません。「地図」でダウンロードしてください。');
-  const have = new Map(cells.map((c) => [c.key, c]));
+  };
+  const listed = await listCells();
+  const mapped = [...listed].map(placed).filter((c) => (Math.abs(c.cx - x(start.lon)) <= REACH && Math.abs(c.cz - z(start.lat)) <= REACH) || start.way?.includes(c.key));
+  // and the hills beside them, which have ground and woods only
+  const hills = (await listScenery()).filter((key) => !listed.has(key)).map(placed).filter((c) => mapped.some((m) => Math.abs(m.i - c.i) <= 2 && Math.abs(m.j - c.j) <= 2));
+  const cells = [...mapped, ...hills];
+  if (!mapped.length) throw new Error('この場所の地図がありません。「地図」でダウンロードしてください。');
+  const have = new Map(mapped.map((c) => [c.key, c]));
   const half = Math.ceil((Math.max(1500, ...cells.map((c) => Math.max(Math.abs(c.cx) + (CLON * mlon) / 2, Math.abs(c.cz) + (CLAT * M_LAT) / 2)))) / GROUND) * GROUND;
   const inside = (px: number, pz: number) => Math.abs(px) <= half && Math.abs(pz) <= half;
 
@@ -126,7 +134,8 @@ export async function loadArea(): Promise<{ area: Area; network: Network; roadNe
   };
   const loaded = await Promise.all(cells.map(async (c) => ({
     c,
-    data: (await (await get(`${c.key}.json`)).json()) as CellData,
+    data: (have.has(c.key) ? await (await get(`${c.key}.json`)).json() : { rail: [], stations: [], cross: [], roads: [] }) as CellData,
+    land: await fetch(`cells/${c.key}.land`).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null),
     dem: new Int16Array(await (await get(`${c.key}.dem`)).arrayBuffer()),
   })));
 
@@ -170,6 +179,13 @@ export async function loadArea(): Promise<{ area: Area; network: Network; roadNe
   }
   const aim = start.aim ? { x: x(start.aim[1]), z: z(start.aim[0]) } : undefined;
   const area = new Area(lat, lon, half, GROUND, n, grid, start.name, start.toward, aim, start.line);
+
+  // cells fetched before the land cover was kept have none; a server may also answer with a page in its place
+  const lands = new Map(loaded.flatMap((l) => (l.land?.length === LAND * LAND ? [[l.c.i * 100000 + l.c.j, l.land] as const] : [])));
+  area.cover = (px, pz) => {
+    const a = (lat - pz / M_LAT) / CLAT, o = (lon + px / mlon) / CLON, i = Math.floor(a), j = Math.floor(o);
+    return lands.get(i * 100000 + j)?.[Math.floor((a - i) * LAND) * LAND + Math.floor((o - j) * LAND)] ?? 0;
+  };
 
   area.covers = (px, pz) => dems.has(Math.floor((lat - pz / M_LAT) / CLAT) * 100000 + Math.floor((lon + px / mlon) / CLON));
 

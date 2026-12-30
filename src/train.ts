@@ -16,7 +16,7 @@ const LONG_CAR = 24.6, LONG_LIMIT = 285 / 3.6, LONG_SLOWING = 0.7, NOSE = 10; //
 
 /** The colour of a line, going by its name. */
 export function lineColor(name: string) {
-  const table: [string, number][] = [['新幹線', 0x1d5fc4], ['山手', 0x9acd32], ['中央', 0xf15a22], ['京浜東北', 0x00b2e5], ['総武', 0xffd400], ['埼京', 0x00ac84], ['東海道', 0xf68b1e], ['常磐', 0x00b261], ['京葉', 0xc9242f], ['横須賀', 0x0067c0], ['東急', 0xda0442], ['京急', 0xe5171f], ['小田急', 0x0d82c7], ['西武', 0x36a9e1], ['東武', 0x0f6cc3], ['京王', 0xdd0077], ['荒川', 0xe86a92], ['世田谷', 0x3aa66b]];
+  const table: [string, number][] = [['新幹線', 0x1d5fc4], ['青梅', 0xf15a22], ['五日市', 0xf15a22], ['山手', 0x9acd32], ['中央', 0xf15a22], ['京浜東北', 0x00b2e5], ['総武', 0xffd400], ['埼京', 0x00ac84], ['東海道', 0xf68b1e], ['常磐', 0x00b261], ['京葉', 0xc9242f], ['横須賀', 0x0067c0], ['東急', 0xda0442], ['京急', 0xe5171f], ['小田急', 0x0d82c7], ['西武', 0x36a9e1], ['東武', 0x0f6cc3], ['京王', 0xdd0077], ['荒川', 0xe86a92], ['世田谷', 0x3aa66b]];
   return table.find(([k]) => name.includes(k))?.[1] ?? 0x4a7fb5;
 }
 

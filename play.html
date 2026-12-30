@@ -30,6 +30,12 @@
       #mode.on { background: #1f9d55; border-color: #7be3a6; color: #fff; }
       #toast { left: 50%; top: 118px; transform: translateX(-50%); white-space: nowrap; color: #ffd23c; }
       #toast[hidden] { display: none; }
+      #wild { right: 12px; top: 76px; font-size: 12px; text-align: right; }
+      #wild b { font-size: 14px; }
+      #wild span { margin-left: 6px; opacity: 0.35; }
+      #wild span.met { opacity: 1; }
+      #sight { left: 50%; top: 156px; transform: translateX(-50%); font-size: 20px; font-weight: 700; white-space: nowrap; background: rgba(22, 74, 40, 0.88); border: 1px solid #8fd6a4; }
+      #sight[hidden] { display: none; }
       #load { position: fixed; inset: 0; display: grid; place-items: center; background: #10141c; }
     </style>
   </head>
@@ -54,7 +60,9 @@
     </div>
     <div class="box" id="next"></div>
     <div class="box" id="clock"></div>
+    <div class="box" id="wild"></div>
     <div class="box" id="toast" hidden></div>
+    <div class="box" id="sight" role="status" hidden></div>
     <div class="box" id="gauge"><div id="mode"></div><div id="notch"></div><div id="speed"></div><div id="line"></div></div>
     <canvas id="minimap" title="クリックで路線図"></canvas>
     <div class="box" id="help">

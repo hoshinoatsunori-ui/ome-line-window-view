@@ -3,6 +3,7 @@ import { createRenderer } from './engine';
 import { chosenStart, currentStart } from './cells';
 import { Sound } from './sound';
 import { longCars, longSpeed, trainCars, trainColor, trainSpeed } from './color';
+import { ALL_KINDS, Animals } from './animals';
 import { Depot } from './depot';
 import { Fuji } from './fuji';
 import { loadArea } from './world';
@@ -42,6 +43,8 @@ async function main() {
   scene.add(traffic.group);
   const roadCars = new RoadCars(roadNet, (...at) => scenery.roadHeight(...at));
   scene.add(roadCars.group);
+  const animals = new Animals(area, track, scenery);
+  scene.add(animals.group);
   const depot = new Depot(track, area);
   scene.add(depot.group);
   const resize = () => {
@@ -181,7 +184,7 @@ async function main() {
     track.advance(spot, spot.edge.tram ? 6.7 : cars * (long ? 12.5 : 10)); // the middle of the train at the mark
     train = new Train(track, spot, cars, long ? trainColor(0x1d5fc4) : trainColor());
     train.cruise = (long ? longSpeed.get() : trainSpeed()) / 3.6;
-    if (!turning) traffic.clear(), roadCars.clear();
+    if (!turning) traffic.clear(), roadCars.clear(), animals.clear();
     traffic.keepOff(train.spot, shuttle ? bound(dest) : null);
     scene.add(train.group);
   };
@@ -198,6 +201,9 @@ async function main() {
   const beside = new THREE.Vector3(1e9, 0, 0);
   // where a passenger looks: turned towards the way ahead from straight out of the window, and up
   const look = { turn: (35 * Math.PI) / 180, pitch: -0.05 };
+  // and how far the passenger has turned to animals that are passing: 0 not at all, 1 altogether
+  const gaze = { much: 0, x: 0, y: 0, z: 0 };
+  let tick = 0;
   /** The side of the car the view is out of: -1 left, 1 right, 0 when it is not a window view. */
   const windowSide = () => (view === 5 ? 1 : view === 6 ? -1 : 0);
   /** The car ridden in: the fourth from the head, or the last one of a shorter train. */
@@ -221,6 +227,21 @@ async function main() {
     clearTimeout(hush);
     hush = window.setTimeout(() => ($('toast').hidden = true), 4000);
   };
+  // ---------------- the animals met on the way
+  const wild = () => {
+    const met = ALL_KINDS.filter((k) => animals.met.has(k.name)).length;
+    $('wild').innerHTML = `出会った動物 <b>${met}</b> / ${ALL_KINDS.length} 種<br />` +
+      ALL_KINDS.map((k) => `<span class="${animals.met.has(k.name) ? 'met' : ''}" title="${k.name}">${k.icon}${animals.met.get(k.name) ?? ''}</span>`).join('');
+  };
+  wild();
+  animals.onMeet = wild;
+  let gone = 0;
+  animals.onSight = (kind, count, side) => {
+    $('sight').textContent = `${kind.icon} ${side > 0 ? '右' : '左'}手に ${kind.name}${count > 1 ? ` ${count}${kind.pose === 'soar' || kind.name === 'アオサギ' ? '羽' : '頭'}` : ''}`;
+    $('sight').hidden = false;
+    clearTimeout(gone);
+    gone = window.setTimeout(() => ($('sight').hidden = true), 7000);
+  };
   const setAuto = (on: boolean) => {
     if (on && !inSection()) {
       say(shuttle ? '自動運転は、指定した区間の中でだけ使えます。' : '自動運転は、「地図」で始めと行き先の駅を指定すると使えます。');
@@ -234,6 +255,7 @@ async function main() {
   const setView = (v: number) => {
     view = v % VIEWS.length;
     beside.x = 1e9;
+    gaze.much = 0;
     $('camera').textContent = `視点: ${VIEWS[view]} (C)`;
   };
   const notch = (d: number) => {
@@ -345,7 +367,12 @@ async function main() {
       const out = train.shinkansen ? 1.75 : 1.55; // just clear of the body, so that the next cars do not block the view
       camera.position.set(a.x + ox * out, a.y + 2.7, a.z + oz * out);
       const c = Math.cos(look.turn), s = Math.sin(look.turn);
-      camera.lookAt(camera.position.x + (ox * c + hx * s) * 30, camera.position.y + Math.tan(look.pitch) * 30, camera.position.z + (oz * c + hz * s) * 30);
+      const seen = animals.nearest(a, { x: hx, z: hz }, side, 110);
+      if (seen) (gaze.x = seen.x), (gaze.y = seen.y), (gaze.z = seen.z);
+      gaze.much += ((seen ? 1 : 0) - gaze.much) * Math.min(1, tick * 1.8);
+      const gx = gaze.x - camera.position.x, gy = gaze.y - camera.position.y, gz = gaze.z - camera.position.z, g = 30 / (Math.hypot(gx, gz) || 1), m = gaze.much * 0.85;
+      const to = [(ox * c + hx * s) * 30, Math.tan(look.pitch) * 30, (oz * c + hz * s) * 30].map((v, i) => v * (1 - m) + [gx, gy, gz][i] * g * m);
+      camera.lookAt(camera.position.x + to[0], camera.position.y + to[1], camera.position.z + to[2]);
     }
   };
 
@@ -365,6 +392,7 @@ async function main() {
   const frame = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    tick = dt;
     train.update(dt);
     const front = train.along(0, { x: 0, y: 0, z: 0 });
     env.sheltered = area.height(front.x, front.z) - front.y > 6;
@@ -390,6 +418,8 @@ async function main() {
     $('cab').toggleAttribute('hidden', view !== 1); // the window frame and desk, from the driver's seat
     aim();
     scenery.update(dt, camera.position);
+    const back = train.along(20, { x: 0, y: 0, z: 0 }), hx = front.x - back.x, hz = front.z - back.z, h = Math.hypot(hx, hz) || 1;
+    animals.update(dt, { x: front.x, y: front.y, z: front.z, hx: hx / h, hz: hz / h, speed: train.speed, under: env.sheltered });
     depot.update(dt, camera.position);
     env.update(dt, camera.position, camera);
     fuji.update(train.cars[0].position, camera, env);
@@ -409,7 +439,7 @@ async function main() {
   };
   requestAnimationFrame(frame);
   $('load').remove();
-  (window as any).__rail = { track, traffic, roadCars, depot, scenery, env, camera, setView, setAuto, get train() { return train; } };
+  (window as any).__rail = { track, traffic, roadCars, depot, scenery, animals, area, env, camera, setView, setAuto, get train() { return train; } };
 }
 
 main().catch((err) => ($('load').textContent = String(err.message ?? err)));
