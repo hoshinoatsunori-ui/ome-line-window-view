@@ -185,3 +185,6 @@ export function stationsAlong(path: [number, number][], stations: [string, numbe
   }
   return [...found].sort((a, b) => a[1] - b[1]).map(([name]) => name);
 }
+
+/** A line's name as shown: without the company's mark that the map data puts before some of them. */
+export const shownLine = (name: string) => name.replace(/^(JR|ＪＲ)\s*/, '');
