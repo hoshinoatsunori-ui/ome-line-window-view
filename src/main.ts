@@ -6,10 +6,11 @@ import { longCars, longSpeed, trainCars, trainColor, trainSpeed } from './color'
 import { gestures } from './gestures';
 import { shownLine } from './route';
 import { LITE, hasServer } from './lite';
-import { ALL_KINDS, Animals } from './animals';
+import { ALL_KINDS, Animals, type Place } from './animals';
 import { Depot } from './depot';
 import { Fuji } from './fuji';
 import { loadArea } from './world';
+import { Crossings } from './crossings';
 import { RoadCars } from './roadcars';
 import { MiniMap, MINIMAP_MODES } from './minimap';
 import { loadEdits, toLocal } from './edits';
@@ -20,6 +21,8 @@ import { materials } from './textures';
 import { Track, type Edge, type Spot } from './track';
 import { Traffic } from './traffic';
 import { BRAKE, POWER, Train, setTrainLights } from './train';
+
+const FOV = 62, CLOSEST = 3; // degrees up and down, and how many times closer animals are looked at
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** What is said on a button of the key that does the same: nothing where there are no keys. */
@@ -38,7 +41,7 @@ async function main() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.3, 4000);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, 0.3, 4000);
   const env = new Environment(scene), mat = materials(), scenery = new Scenery(area, track, mat, edits);
   const fuji = new Fuji(scene, [area.lat, area.lon]);
   env.time = 9;
@@ -46,7 +49,9 @@ async function main() {
   scene.add(scenery.group);
   const traffic = new Traffic(track);
   scene.add(traffic.group);
-  const roadCars = new RoadCars(roadNet, (...at) => scenery.roadHeight(...at));
+  const crossings = new Crossings(track, roadNet, (...at) => scenery.roadHeight(...at));
+  scene.add(crossings.group);
+  const roadCars = new RoadCars(roadNet, (...at) => scenery.roadHeight(...at), crossings);
   scene.add(roadCars.group);
   const animals = new Animals(area, track, scenery);
   scene.add(animals.group);
@@ -208,6 +213,10 @@ async function main() {
   const look = { turn: (35 * Math.PI) / 180, pitch: -0.05 };
   // and how far the passenger has turned to animals that are passing: 0 not at all, 1 altogether
   const gaze = { much: 0, x: 0, y: 0, z: 0 };
+  // the animals asked for by the notice, looked at closely until they are passed
+  let watched: Place | null = null, close = 0;
+  // for them the passenger goes to the very front, where no car ahead is in the way, and stays until the view is changed
+  let atFront = false;
   let tick = 0;
   /** The side of the car the view is out of: -1 left, 1 right, 0 when it is not a window view. */
   const windowSide = () => (view === 5 ? 1 : view === 6 ? -1 : 0);
@@ -241,11 +250,18 @@ async function main() {
   wild();
   animals.onMeet = wild;
   let gone = 0;
-  animals.onSight = (kind, count, side) => {
-    $('sight').textContent = `${kind.icon} ${side > 0 ? '右' : '左'}手に ${kind.name}${count > 1 ? ` ${count}${kind.pose === 'soar' || kind.name === 'アオサギ' ? '羽' : '頭'}` : ''}`;
+  animals.onSight = (kind, count, side, place) => {
+    $('sightName').textContent = `${kind.icon} ${side > 0 ? '右' : '左'}手に ${kind.name}${count > 1 ? ` ${count}${kind.pose === 'soar' || kind.name === 'アオサギ' ? '羽' : '頭'}` : ''}`;
     $('sight').hidden = false;
     clearTimeout(gone);
     gone = window.setTimeout(() => ($('sight').hidden = true), 7000);
+    $('sight').onclick = () => {
+      $('sight').hidden = true;
+      $('top').classList.remove('open');
+      setView(side > 0 ? 5 : 6);
+      watched = place;
+      atFront = true;
+    };
   };
   const setAuto = (on: boolean) => {
     if (on && !inSection()) {
@@ -261,6 +277,8 @@ async function main() {
     view = v % VIEWS.length;
     beside.x = 1e9;
     gaze.much = 0;
+    watched = null;
+    atFront = false;
     $('camera').textContent = `視点: ${VIEWS[view]}${key('C')}`;
   };
   const notch = (d: number) => {
@@ -352,6 +370,7 @@ async function main() {
   // ---------------- the camera
   const a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 };
   const aim = () => {
+    let zoom = 1;
     if (view <= 1) {
       train.along(1.2, a);
       train.along(-0.1, b);
@@ -388,22 +407,29 @@ async function main() {
       camera.position.set(x, Math.max(a.y + Math.sin(orbit.pitch) * orbit.far + 4, scenery.ground(x, z) + 3), z);
       camera.lookAt(a.x, a.y, a.z);
     } else {
-      const side = windowSide(), mid = middleOfRidden();
+      const side = windowSide(), mid = atFront ? 1.5 : middleOfRidden();
       train.along(mid, a);
-      train.along(mid - 8, b);
+      train.along(Math.max(0, mid - 8), b);
       const f = train.along(mid + 8, { x: 0, y: 0, z: 0 });
       const dx = b.x - f.x, dz = b.z - f.z, d = Math.hypot(dx, dz) || 1;
       const hx = dx / d, hz = dz / d, ox = -hz * side, oz = hx * side; // the way ahead, and out of the window
       const out = train.shinkansen ? 1.75 : 1.55; // just clear of the body, so that the next cars do not block the view
       camera.position.set(a.x + ox * out, a.y + 2.7, a.z + oz * out);
       const c = Math.cos(look.turn), s = Math.sin(look.turn);
-      const seen = animals.nearest(a, { x: hx, z: hz }, side, 110);
+      const asked = watched && animals.sightOf(watched, a, { x: hx, z: hz });
+      if (!asked) watched = null;
+      const seen = asked || animals.nearest(a, { x: hx, z: hz }, side, 110);
+      if (asked) zoom = Math.min(CLOSEST, Math.max(1, asked.d / 28));
       if (seen) (gaze.x = seen.x), (gaze.y = seen.y), (gaze.z = seen.z);
       gaze.much += ((seen ? 1 : 0) - gaze.much) * Math.min(1, tick * 1.8);
-      const gx = gaze.x - camera.position.x, gy = gaze.y - camera.position.y, gz = gaze.z - camera.position.z, g = 30 / (Math.hypot(gx, gz) || 1), m = gaze.much * 0.85;
+      const gx = gaze.x - camera.position.x, gy = gaze.y - camera.position.y, gz = gaze.z - camera.position.z, g = 30 / (Math.hypot(gx, gz) || 1), m = gaze.much * (0.85 + close * 0.15);
       const to = [(ox * c + hx * s) * 30, Math.tan(look.pitch) * 30, (oz * c + hz * s) * 30].map((v, i) => v * (1 - m) + [gx, gy, gz][i] * g * m);
       camera.lookAt(camera.position.x + to[0], camera.position.y + to[1], camera.position.z + to[2]);
     }
+    // nearer to the animals asked for, and back out as they come close or are left behind
+    close += ((watched ? 1 : 0) - close) * Math.min(1, tick * 1.8);
+    const fov = view < 5 ? FOV : camera.fov + (FOV / zoom - camera.fov) * Math.min(1, tick * 1.8);
+    if (Math.abs(fov - camera.fov) > 0.01) (camera.fov = fov), camera.updateProjectionMatrix();
   };
 
   let last = performance.now(), slow = 0;
@@ -438,12 +464,14 @@ async function main() {
       list.value = there;
     }
     traffic.update(dt, train);
-    // where the trains are, for the cars to wait at crossings
-    const bodies = [train, ...traffic.trains.map((t) => t.train)].flatMap((t) =>
+    const running = [train, ...traffic.trains.map((t) => t.train)];
+    crossings.update(dt, running);
+    // where the trains are, for the cars to keep clear of them
+    const bodies = running.flatMap((t) =>
       Array.from({ length: Math.ceil(t.length / 4) + 1 }, (_v, i) => t.along(Math.min(t.length, i * 4), { x: 0, y: 0, z: 0 })));
     roadCars.update(dt, train.along(train.length / 2, { x: 0, y: 0, z: 0 }), bodies, env.night);
     // the car the eye is in is not drawn
-    const inside = view <= 1 ? 0 : windowSide() ? ridden() : -1;
+    const inside = view <= 1 ? 0 : windowSide() ? (atFront ? 0 : ridden()) : -1;
     train.cars.forEach((car, i) => (car.visible = i !== inside));
     $('cab').toggleAttribute('hidden', view !== 1); // the window frame and desk, from the driver's seat
     aim();
@@ -471,7 +499,7 @@ async function main() {
   if (LITE && shuttle) setView(6), setAuto(true);
   requestAnimationFrame(frame);
   $('load').remove();
-  (window as any).__rail = { track, traffic, roadCars, depot, scenery, animals, area, env, camera, setView, setAuto, get train() { return train; } };
+  (window as any).__rail = { track, traffic, crossings, roadCars, depot, scenery, animals, area, env, camera, setView, setAuto, get train() { return train; } };
 }
 
 main().catch((err) => ($('load').textContent = String(err.message ?? err)));

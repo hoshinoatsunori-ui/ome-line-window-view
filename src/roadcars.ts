@@ -1,10 +1,11 @@
 /**
  * Cars on the roads round the train. Each follows the road graph, keeping left and to one-way streets, choosing at
- * every junction. It slows for bends, queues behind the car in front, and waits for a train on a level crossing.
+ * every junction. It slows for bends, queues behind the car in front, and stops at a level crossing that is shut.
  * There are no signals. The driving is after that of CITY MAP (poruruba/openworld_citymap), without its physics.
  */
 import * as THREE from './engine';
 import { mergeGeometries } from './engine';
+import type { Crossing, Crossings } from './crossings';
 import type { Point } from './track';
 
 /** The roads as points, raised `up` metres off the ground, and where one can drive from each. */
@@ -20,6 +21,7 @@ const NEAR = 500, GONE = 650, UNSEEN = 220; // metres from the train: where cars
 const SPACING = 45; // metres of road to a car
 const CRUISE = [8, 9, 11, 13, 17]; // m/s by rank of road
 const CELL = 100;
+const SEEN = 60; // metres of road that a driver has chosen ahead
 
 interface Car {
   kind: number;
@@ -30,6 +32,9 @@ interface Car {
   c: number | null;
   link: Link; // a to b
   then: Link | null; // b to c
+  more: Link[]; // and on from there
+  over: Crossing | null; // the crossing it has gone on to
+  left: number; // metres until it is off that again
   side: number; // which lane, 0..1
   s: number; // metres along from a to b
   speed: number;
@@ -100,6 +105,7 @@ export class RoadCars {
     private net: RoadNet,
     /** The height of the road surface at a place on it, heading (dx, dz). */
     private heightAt: (x: number, z: number, dx: number, dz: number, up: number, rank: number) => number,
+    private crossings: Crossings,
   ) {
     net.next.forEach((links, v) => {
       if (!links.length) return;
@@ -172,6 +178,53 @@ export class RoadCars {
     return best;
   }
 
+  /** Choose the way far enough ahead to see a crossing in time. */
+  private plan(car: Car) {
+    if (!car.then) return;
+    let a = car.b, b = car.then.to, seen = this.length(a, b);
+    for (const link of car.more) (seen += this.length(b, link.to)), (a = b), (b = link.to);
+    while (seen < SEEN && car.more.length < 40) {
+      const link = this.choose(a, b);
+      if (!link) break;
+      car.more.push(link);
+      (seen += this.length(b, link.to)), (a = b), (b = link.to);
+    }
+  }
+
+  /**
+   * How fast a car may go for the next crossing on its way: down to a stop short of it when it is shut, or when there
+   * is no room for the car beyond it. One too near to stop goes on over it.
+   */
+  private crossing(car: Car): number {
+    const half = KINDS[car.kind].length / 2;
+    let a = car.a, b = car.b, from = -car.s, first: { crossing: Crossing; line: number } | null = null, end = 0;
+    for (let i = -1; ; i++) {
+      for (const m of this.crossings.on(a, b) ?? []) {
+        const d = from + m.t;
+        if (d < 0 || m.crossing === car.over) continue;
+        if (!first) first = { crossing: m.crossing, line: d - m.clear - half - 1 };
+        if (m.crossing === first.crossing) end = d + m.clear + half;
+      }
+      from += this.length(a, b);
+      const link = i < 0 ? car.then : car.more[i];
+      if (!link || from > SEEN) break;
+      (a = b), (b = link.to);
+    }
+    if (!first) return Infinity;
+    const { crossing, line } = first;
+    let wait = crossing.shut;
+    if (!wait && line < 12)
+      for (const o of this.cars) {
+        if (o === car || o.speed > 3) continue;
+        const rx = o.x - car.x, rz = o.z - car.z, ahead = rx * car.dx + rz * car.dz;
+        if (ahead > 0 && ahead - KINDS[o.kind].length / 2 < end + half + 1 && Math.abs(rx * car.dz - rz * car.dx) < 1.8 && Math.abs(o.y - car.y) < 2.5 && o.dx * car.dx + o.dz * car.dz > -0.3) wait = true;
+      }
+    // braking as hard as it can it would still run on to the crossing: over it, then
+    if (wait && line > -0.8 && car.speed ** 2 / 16 <= line + 0.8) return Math.sqrt(6 * Math.max(0, line));
+    if (line <= 0 || wait) (car.over = crossing), (car.left = end);
+    return Infinity;
+  }
+
   /** The place at point v of a lane `left` metres to the left of the road's middle, coming from p and going on to q. */
   private corner(p: number | null, v: number, q: number | null, left: number): [number, number] {
     const { x, z } = this.net;
@@ -231,13 +284,14 @@ export class RoadCars {
     const d = Math.hypot(x[a] - focus.x, z[a] - focus.z);
     // the first ones may be close, as nobody has looked yet
     if (d < (this.first ? 0 : UNSEEN) || d > NEAR) return;
-    if (this.cars.some((c) => Math.hypot(c.x - x[a], c.z - z[a]) < 16)) return;
+    if (this.cars.some((c) => Math.hypot(c.x - x[a], c.z - z[a]) < 16) || this.crossings.covers(x[a], z[a], 22)) return;
     const then = this.choose(a, link.to), length = this.length(a, link.to) || 1;
     const car: Car = {
-      kind, slot: this.free[kind].pop()!, a, b: link.to, c: then?.to ?? null, link, then, side: Math.random(), s: 0,
+      kind, slot: this.free[kind].pop()!, a, b: link.to, c: then?.to ?? null, link, then, more: [], over: null, left: 0, side: Math.random(), s: 0,
       speed: CRUISE[link.rank] * 0.7, pace: 0.85 + Math.random() * 0.3, blocked: 0, ignore: 0,
       x: 0, y: 0, z: 0, dx: (x[link.to] - x[a]) / length, dz: (z[link.to] - z[a]) / length, slope: 0,
     };
+    this.plan(car);
     this.locate(car);
     this.cars.push(car);
     this.draw(car);
@@ -245,7 +299,7 @@ export class RoadCars {
 
   /** The speed a car may be doing now, for what is ahead of it. */
   private allowed(car: Car, trains: Point[]) {
-    let target = CRUISE[car.link.rank] * car.pace;
+    let target = Math.min(CRUISE[car.link.rank] * car.pace, this.crossing(car));
     const toEnd = this.length(car.a, car.b) - car.s;
     // slow enough to take the bend at the end of this stretch
     if (car.c !== null) {
@@ -299,9 +353,15 @@ export class RoadCars {
       this.first = false;
     }
 
+    const sudden = this.crossings.list.filter((c) => c.sudden);
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const car = this.cars[i];
       if (Math.hypot(car.x - focus.x, car.z - focus.z) > GONE) {
+        this.remove(i);
+        continue;
+      }
+      // a train put on the track next to it: too late for the car to get away
+      if (sudden.some((c) => c.at.some((p) => Math.hypot(p.x - car.x, p.z - car.z) < 10))) {
         this.remove(i);
         continue;
       }
@@ -310,9 +370,10 @@ export class RoadCars {
       if (car.ignore > 0) car.ignore -= dt;
       // stuck for long (cars waiting for one another): edge through
       if (car.speed < 0.2 && car.ignore <= 0) {
-        if ((car.blocked += dt) > 6) (car.blocked = 0), (car.ignore = 3);
+        if ((car.blocked += dt) > (car.over ? 1 : 6)) (car.blocked = 0), (car.ignore = 3);
       } else car.blocked = 0;
       car.s += car.speed * dt;
+      if (car.over && (car.left -= car.speed * dt) <= 0) car.over = null;
       let gone = false;
       for (let length = this.length(car.a, car.b); car.s >= length; length = this.length(car.a, car.b)) {
         if (!car.then) {
@@ -321,8 +382,9 @@ export class RoadCars {
         }
         car.s -= length;
         (car.a = car.b), (car.b = car.then.to), (car.link = car.then);
-        car.then = this.choose(car.a, car.b);
+        car.then = car.more.shift() ?? this.choose(car.a, car.b);
         car.c = car.then?.to ?? null;
+        this.plan(car);
       }
       if (gone) this.remove(i);
       else {
