@@ -23,6 +23,7 @@ import { Traffic } from './traffic';
 import { BRAKE, POWER, Train, setTrainLights } from './train';
 
 const FOV = 62, CLOSEST = 3; // degrees up and down, and how many times closer animals are looked at
+const LINGER = 1; // seconds before the view goes back once they are out of sight
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** What is said on a button of the key that does the same: nothing where there are no keys. */
@@ -215,8 +216,8 @@ async function main() {
   const gaze = { much: 0, x: 0, y: 0, z: 0 };
   // the animals asked for by the notice, looked at closely until they are passed
   let watched: Place | null = null, close = 0;
-  // for them the passenger goes to the very front, where no car ahead is in the way, and stays until the view is changed
-  let atFront = false;
+  // for them the passenger goes to the very front, where no car ahead is in the way, and then goes back to the view there was
+  let atFront = false, back = 0, stay = 0;
   let tick = 0;
   /** The side of the car the view is out of: -1 left, 1 right, 0 when it is not a window view. */
   const windowSide = () => (view === 5 ? 1 : view === 6 ? -1 : 0);
@@ -258,7 +259,10 @@ async function main() {
     $('sight').onclick = () => {
       $('sight').hidden = true;
       $('top').classList.remove('open');
+      const from = atFront ? back : view;
       setView(side > 0 ? 5 : 6);
+      back = from;
+      stay = LINGER;
       watched = place;
       atFront = true;
     };
@@ -371,6 +375,7 @@ async function main() {
   const a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 };
   const aim = () => {
     let zoom = 1;
+    if (atFront && !watched && (stay -= tick) <= 0) setView(back);
     if (view <= 1) {
       train.along(1.2, a);
       train.along(-0.1, b);
