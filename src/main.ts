@@ -3,6 +3,8 @@ import { createRenderer } from './engine';
 import { chosenStart, currentStart } from './cells';
 import { Sound } from './sound';
 import { longCars, longSpeed, trainCars, trainColor, trainSpeed } from './color';
+import { gestures } from './gestures';
+import { LITE, hasServer } from './lite';
 import { ALL_KINDS, Animals } from './animals';
 import { Depot } from './depot';
 import { Fuji } from './fuji';
@@ -19,6 +21,8 @@ import { Traffic } from './traffic';
 import { BRAKE, POWER, Train, setTrainLights } from './train';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** What is said on a button of the key that does the same: nothing where there are no keys. */
+const key = (k: string) => (LITE ? '' : ` (${k})`);
 const VIEWS = ['前面', '運転席', '後ろから', '沿線', '空から', '右の車窓から', '左の車窓から'];
 
 async function main() {
@@ -162,7 +166,7 @@ async function main() {
   const routemap = new RouteMap($<HTMLCanvasElement>('routemap'), track, area.half, section?.length ? new Set(section) : undefined);
 
   const minimap = new MiniMap($<HTMLCanvasElement>('minimap'), area, track, roadNet);
-  const showMiniMode = () => ($('minimode').textContent = `ミニマップ: ${MINIMAP_MODES[minimap.mode]} (K)`);
+  const showMiniMode = () => ($('minimode').textContent = `ミニマップ: ${MINIMAP_MODES[minimap.mode]}${key('K')}`);
   const nextMiniMap = () => (minimap.next(), showMiniMode());
   showMiniMode();
 
@@ -192,7 +196,7 @@ async function main() {
 
   // ---------------- sound: it may start only after a key or a click
   const sound = new Sound();
-  for (const kind of ['keydown', 'pointerdown']) window.addEventListener(kind, () => sound.wake());
+  for (const kind of ['keydown', 'pointerdown', 'pointerup', 'click']) window.addEventListener(kind, () => sound.wake());
   document.addEventListener('visibilitychange', () => sound.pause(document.hidden));
 
   // ---------------- controls
@@ -250,13 +254,13 @@ async function main() {
     }
     train.auto = on;
     if (!on) train.notch = -2;
-    $('auto').textContent = `自動運転: ${on ? '入' : '切'} (V)`;
+    $('auto').textContent = `自動運転: ${on ? '入' : '切'}${key('V')}`;
   };
   const setView = (v: number) => {
     view = v % VIEWS.length;
     beside.x = 1e9;
     gaze.much = 0;
-    $('camera').textContent = `視点: ${VIEWS[view]} (C)`;
+    $('camera').textContent = `視点: ${VIEWS[view]}${key('C')}`;
   };
   const notch = (d: number) => {
     if (train.auto) setAuto(false);
@@ -284,6 +288,31 @@ async function main() {
   const drawMap = () => routemap.draw(train, traffic.trains.map((t) => t.train));
   $('minimap').onclick = () => routemap.show(true);
   $('minimode').onclick = () => (nextMiniMap(), $('minimode').blur());
+  // the edit page can save only where there is something to save to
+  void hasServer().then((yes) => ($('edit').hidden = !yes));
+  // ---------------- by touch
+  const nextWeather = () => {
+    const all = Object.keys(WEATHER_LABEL) as Weather[];
+    env.setWeather(all[(all.indexOf(env.weather) + 1) % all.length]);
+    say(`天気: ${WEATHER_LABEL[env.weather]}`);
+  };
+  $('more').onclick = () => $('top').classList.toggle('open');
+  $('sound').onclick = () => (sound.toggle(), ($('sound').textContent = `音: ${sound.on ? '入' : '切'}`));
+  $('sound').textContent = `音: ${sound.on ? '入' : '切'}`;
+  $('weather').onclick = nextWeather;
+  $('hour').onclick = () => ((env.time = (env.time + 2) % 24), say(`時刻: ${env.clock}`));
+  $('turn').onclick = () => (train.speed < 0.2 ? train.reverse() : say('向きは、停車中に変えられます。'));
+  $('faster').onclick = () => notch(train.notch + 1);
+  $('slower').onclick = () => notch(train.notch - 1);
+  $('stop').onclick = () => notch(-BRAKE);
+  canvas.addEventListener('webglcontextlost', () => {
+    const again = document.createElement('button');
+    again.id = 'again';
+    again.textContent = '描画が止まりました。タップで読み込み直します';
+    again.onclick = () => location.reload();
+    document.body.append(again);
+  });
+  $('mapkey').textContent = `路線図${key('M')}`;
   $('mapkey').onclick = () => (routemap.show(!routemap.open), $('mapkey').blur());
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLSelectElement) return;
@@ -301,11 +330,7 @@ async function main() {
     else if (k === 'v') setAuto(!train.auto);
     else if (k === 'n') sound.toggle();
     else if (k === 't') env.time = (env.time + 2) % 24;
-    else if (k === 'y') {
-      const all = Object.keys(WEATHER_LABEL) as Weather[];
-      env.setWeather(all[(all.indexOf(env.weather) + 1) % all.length]);
-      say(`天気: ${WEATHER_LABEL[env.weather]}`);
-    }
+    else if (k === 'y') nextWeather();
     else if (k === 'h') $('help').hidden = !(help = !help);
     else return;
     e.preventDefault();
@@ -313,12 +338,16 @@ async function main() {
   window.addEventListener('keyup', (e) => {
     if (e.key.toLowerCase() === 'a' || e.key.toLowerCase() === 'd') train.steer = 0;
   });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!(e.buttons & 1)) return;
-    orbit.yaw -= e.movementX * 0.005;
-    orbit.pitch = Math.max(-0.1, Math.min(1.4, orbit.pitch + e.movementY * 0.004));
+  const farther = (factor: number) => (orbit.far = Math.max(30, Math.min(900, orbit.far * factor)));
+  gestures(canvas, {
+    drag: (dx, dy) => {
+      orbit.yaw -= dx * 0.005;
+      orbit.pitch = Math.max(-0.1, Math.min(1.4, orbit.pitch + dy * 0.004));
+    },
+    pinch: (factor) => farther(1 / factor),
+    tap: () => $('top').classList.remove('open'),
   });
-  canvas.addEventListener('wheel', (e) => (orbit.far = Math.max(30, Math.min(900, orbit.far * Math.exp(e.deltaY * 0.001)))), { passive: true });
+  canvas.addEventListener('wheel', (e) => farther(Math.exp(e.deltaY * 0.001)), { passive: true });
   // ---------------- the camera
   const a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 };
   const aim = () => {
@@ -437,6 +466,8 @@ async function main() {
     if ((slow += dt) > 0.2) (slow = 0), hud();
     requestAnimationFrame(frame);
   };
+  // with a finger one mostly looks out: set off by itself, at the window on the river's side of the way to Okutama
+  if (LITE && shuttle) setView(6), setAuto(true);
   requestAnimationFrame(frame);
   $('load').remove();
   (window as any).__rail = { track, traffic, roadCars, depot, scenery, animals, area, env, camera, setView, setAuto, get train() { return train; } };

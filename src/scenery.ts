@@ -8,11 +8,13 @@ import type { Area } from './area';
 import { localRoad, noEdits, roadRaise, toLocal, type Edits } from './edits';
 import { platformHalf, type Edge, type Track } from './track';
 import { CONIFER, OPEN, WATER, WOOD } from './land';
+import { LITE } from './lite';
 import { canvasTexture, type Materials } from './textures';
 import { lineColor } from './train';
 import { Woods } from './woods';
 
-const NEAR = 700, FAR = 2200; // metres: sharp photo and buildings within NEAR (buildings a bit beyond), ground out to FAR
+const NEAR = LITE ? 450 : 700, FAR = LITE ? 1600 : 2200; // metres: sharp photo and buildings within NEAR (buildings a bit beyond), ground out to FAR
+const SHARP = LITE ? 17 : 18; // the zoom of the photo close by
 const GRID = 48; // terrain squares along a tile
 const PHOTO = 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto';
 const GAUGE = 1.067, STANDARD_GAUGE = 1.435;
@@ -407,7 +409,7 @@ export class Scenery {
 
   /** Put the aerial photo on a tile: its own picture from afar, sixteen sharper ones pieced together close by. */
   private async drape(t: Tile, material: THREE.MeshStandardMaterial, sharp: boolean) {
-    const zoom = sharp ? 18 : 16, n = 2 ** (zoom - 16);
+    const zoom = sharp ? SHARP : 16, n = 2 ** (zoom - 16);
     const pictures = await Promise.all(Array.from({ length: n * n }, (_v, k) => photo(`${PHOTO}/${zoom}/${t.tx * n + (k % n)}/${t.ty * n + Math.floor(k / n)}.jpg`)));
     if (t.dead || pictures.every((p) => !p)) return;
     const c = document.createElement('canvas');
