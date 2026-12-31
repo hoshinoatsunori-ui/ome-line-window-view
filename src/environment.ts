@@ -1,4 +1,5 @@
 import * as THREE from './engine';
+import { LITE } from './lite';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -61,7 +62,7 @@ export class Environment {
     scene.fog = this.fog;
     const s = this.sun;
     s.castShadow = true;
-    s.shadow.mapSize.set(2048, 2048);
+    s.shadow.mapSize.set(LITE ? 1024 : 2048, LITE ? 1024 : 2048);
     const sc = s.shadow.camera;
     sc.left = sc.bottom = -75;
     sc.right = sc.top = 75;

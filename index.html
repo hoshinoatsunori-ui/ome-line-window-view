@@ -2,8 +2,10 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Railway Map 地図</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="車窓さんぽ" />
+    <title>青梅線 車窓さんぽ</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd6de; color: #fff; font: 14px/1.6 'Yu Gothic UI', Meiryo, sans-serif; }
       canvas { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
@@ -28,12 +30,27 @@
       #busy i { width: 30px; height: 30px; border-radius: 50%; border: 5px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; animation: turn 0.9s linear infinite; }
       @keyframes turn { to { transform: rotate(360deg); } }
       #credit { position: fixed; right: 6px; bottom: 4px; color: #222; font-size: 11px; background: rgba(255, 255, 255, 0.7); padding: 0 6px; }
+      #credit a { color: inherit; }
+      h1 { font-size: 17px; margin: 0 0 8px; }
+      .fixed .more { display: none; }
+      /* phones and tablets (src/lite.ts) */
+      .touch { --l: max(10px, env(safe-area-inset-left)); --r: max(10px, env(safe-area-inset-right)); font-family: -apple-system, 'Hiragino Sans', sans-serif; -webkit-user-select: none; user-select: none; }
+      .touch button { touch-action: manipulation; }
+      .touch #panel { left: var(--l); right: var(--r); top: auto; bottom: calc(env(safe-area-inset-bottom) + 26px); width: auto; max-height: 56dvh; }
+      .touch #resume, .touch #first, .touch #hills, .touch #run { min-height: 46px; font-weight: 700; }
+      .touch #colors button { width: 30px; height: 30px; margin: 4px 5px 4px 0; }
+      .touch select { font-size: 16px; min-height: 36px; }
+      .touch #credit { right: auto; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+      @media (min-width: 600px) {
+        .touch #panel { left: auto; width: 290px; top: max(10px, env(safe-area-inset-top)); max-height: none; }
+      }
     </style>
   </head>
   <body>
     <canvas id="map"></canvas>
     <div class="box" id="busy" role="status" hidden><i></i><div><b>ダウンロード中です…</b><span id="step"></span></div></div>
     <div class="box" id="panel">
+      <h1>青梅線 車窓さんぽ</h1>
       <button id="resume" hidden></button>
       <button id="first" hidden></button>
       <button id="hills" hidden></button>
@@ -46,15 +63,15 @@
       <div id="colors"></div>
       <div><label>両数 <select id="cars"></select></label></div>
       <div><label>自動運転の速度 <select id="speed"></select></label></div>
-      <div><label><input type="checkbox" id="shinkansen" /> 新幹線の経路を選ぶ</label></div>
-      <div><label>新幹線の両数 <select id="longcars"></select></label> <label>速度 <select id="longspeed"></select></label></div>
+      <div class="more"><label><input type="checkbox" id="shinkansen" /> 新幹線の経路を選ぶ</label></div>
+      <div class="more"><label>新幹線の両数 <select id="longcars"></select></label> <label>速度 <select id="longspeed"></select></label></div>
       <hr />
-      <div class="key"><i class="dot" style="background:#0b8f4d;border:2px solid #fff"></i>ダウンロード済みの駅（周り 500m を含む）</div>
-      <div class="key"><i class="dot" style="background:#fff;border:2px solid #6b7aa0"></i>ダウンロードが必要な駅</div>
-      <div class="key"><i style="background:rgba(245,150,20,0.7)"></i>ダウンロード済み（2km のマス）</div>
-      <div class="key"><i style="background:rgba(64,110,235,0.6)"></i>線路と駅を表示できるマス</div>
+      <div class="key"><i class="dot" style="background:#0b8f4d;border:2px solid #fff"></i>走れる駅（周り 500m までダウンロード済み）</div>
+      <div class="key more"><i class="dot" style="background:#fff;border:2px solid #6b7aa0"></i>ダウンロードが必要な駅</div>
+      <div class="key more"><i style="background:rgba(245,150,20,0.7)"></i>ダウンロード済み（2km のマス）</div>
+      <div class="key more"><i style="background:rgba(64,110,235,0.6)"></i>線路と駅を表示できるマス</div>
     </div>
-    <div id="credit">地理院タイル ・ © OpenStreetMap contributors</div>
+    <div id="credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a> ・ <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
     <script type="module" src="/src/mapsPage.ts"></script>
   </body>
 </html>

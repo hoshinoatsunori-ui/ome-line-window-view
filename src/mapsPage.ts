@@ -5,6 +5,8 @@
  */
 import { CLAT, CLON, FIRST_START, HILLS_START, cellKey, cellsMiddle, chosenStart, currentStart, listCells, runFrom } from './cells';
 import { CAR_COUNTS, LONG_COUNTS, LONG_SPEEDS, TRAIN_COLORS, TRAIN_SPEEDS, byShinkansen, longCars, longSpeed, setTrainCars, setTrainColor, setTrainSpeed, trainCars, trainColor, trainSpeed } from './color';
+import { gestures } from './gestures';
+import { LITE } from './lite';
 import { along, cellsAlong, findRoute, preferred, stationsAlong, type Route } from './route';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -31,9 +33,9 @@ async function main() {
   const canvas = $<HTMLCanvasElement>('map');
   let have = await listCells();
   const start = currentStart(), here = start.way?.length ? cellsMiddle(start.way) : start;
-  const view = { x: worldX(here.lon), y: worldY(here.lat), zoom: 11 };
+  const view = { x: worldX(here.lon), y: worldY(here.lat), zoom: LITE ? 10 : 11 };
   const cells = new Map<string, Cell>();
-  let chosen: Station[] = [], server = false, busy = false, asked = false;
+  let chosen: Station[] = [], server = true, busy = false, asked = false;
   let fetching = '', since = 0; // the big square being fetched, if it is one, and when this download began
   let route: Route | null = null, wanted: string[] = [], lacking: string[] = [];
 
@@ -85,7 +87,6 @@ async function main() {
   };
   /** Whether something can be downloaded here; if not, say why to the one who has just tried. */
   const canDownload = () => {
-    if (!server) alert('ダウンロードは、npm run dev で開いているときだけできます。');
     return server;
   };
   const ask = async (body: object) => {
@@ -141,15 +142,16 @@ async function main() {
   // ---------------- the panel
   const panel = () => {
     const full = chosen.length >= 2, need = wanted.length;
-    $('hint').textContent = view.zoom < GRID_FROM ? '拡大すると、マス目が出ます。'
+    $('hint').textContent = !server && !chosen.length ? '地図の緑の駅を選ぶと、その駅から走れます。続けて選んだ駅が行き先になります。' : view.zoom < GRID_FROM ? '拡大すると、マス目が出ます。'
       : !chosen.length ? '駅をクリックしてください。線路がない所は、マス目をクリックすると取得します。'
         : full ? '続けて駅をクリックすると、そこが行き先になり、前の駅は経由駅になります。選んだ駅をもう一度クリックすると外れます。' : ready() ? 'ここから走れます。行き先の駅も選べます。' : '行き先の駅をクリックしてください。';
     let text = chosen.map((s) => s.name).join(' → ');
     if (full && route) text += `\n${route.names.join('、') || '線路'}　約${route.km.toFixed(1)}km\n${need ? `線路沿いの未取得 ${need} マス` : '取得済み'}`;
     else if (full) text += lacking.length ? `\n間の線路が未取得です（大きいマス ${lacking.length} 個）。間のマス目をクリックして取得してください。` : '\n線路でつながる経路が見つかりません。間の大きいマスを増やしてください。';
     if (need > MAX_CELLS) text += `\n離れすぎです。${MAX_CELLS}マスまでになるように選んでください。`;
+    if (!server && need) text += '\nこの公開版で走れるのは、緑の駅の間だけです。';
     $('pair').textContent = text;
-    $('get').hidden = !need || need > MAX_CELLS;
+    $('get').hidden = !server || !need || need > MAX_CELLS;
     $<HTMLButtonElement>('get').disabled = busy;
     $('run').hidden = !ready() || (full && (!route || need > 0));
     $('clear').hidden = !chosen.length;
@@ -158,6 +160,11 @@ async function main() {
 
   // ---------------- drawing
   const size = () => 256 * 2 ** view.zoom; // the world, in pixels
+  // on a phone the panel lies over the lower half, or the right: bring the line into what is left
+  if (LITE) {
+    if (canvas.clientWidth < 600) view.y += (canvas.clientHeight * 0.28) / size();
+    else view.x += 150 / size();
+  }
   const X = (lon: number) => (worldX(lon) - view.x) * size() + canvas.clientWidth / 2;
   const Y = (lat: number) => (worldY(lat) - view.y) * size() + canvas.clientHeight / 2;
   const tiles = new Map<string, HTMLImageElement>();
@@ -310,29 +317,25 @@ async function main() {
     panel();
     redraw();
   };
-  let moved = 0;
-  canvas.addEventListener('pointerdown', (e) => {
-    moved = 0;
-    canvas.setPointerCapture(e.pointerId);
+  gestures(canvas, {
+    drag: (dx, dy) => {
+      view.x -= dx / size();
+      view.y -= dy / size();
+      redraw();
+    },
+    pinch: (factor, x, y) => zoomBy(Math.log2(factor), x, y),
+    tap: pick,
   });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!(e.buttons & 1)) return;
-    moved += Math.abs(e.movementX) + Math.abs(e.movementY);
-    view.x -= e.movementX / size();
-    view.y -= e.movementY / size();
-    redraw();
-  });
-  canvas.addEventListener('pointerup', (e) => {
-    if (e.button === 0 && moved < 5) pick(e.offsetX, e.offsetY);
-  });
-  canvas.addEventListener('wheel', (e) => {
-    const dx = e.offsetX - canvas.clientWidth / 2, dy = e.offsetY - canvas.clientHeight / 2, before = size();
-    view.zoom = Math.max(5, Math.min(17, view.zoom - e.deltaY * 0.002));
+  /** Closer by so many zoom levels, about a point of the canvas. */
+  function zoomBy(levels: number, x: number, y: number) {
+    const dx = x - canvas.clientWidth / 2, dy = y - canvas.clientHeight / 2, before = size();
+    view.zoom = Math.max(5, Math.min(17, view.zoom + levels));
     view.x += dx / before - dx / size();
     view.y += dy / before - dy / size();
     panel();
     redraw();
-  }, { passive: true });
+  }
+  canvas.addEventListener('wheel', (e) => zoomBy(-e.deltaY * 0.002, e.offsetX, e.offsetY), { passive: true });
   window.addEventListener('resize', redraw);
 
   // the colour of the train one drives
@@ -409,6 +412,7 @@ async function main() {
   redraw();
   const running = await job();
   server = !!running;
+  document.body.classList.toggle('fixed', !server); // the maps that came with it are all there is
   await loadCells();
   panel();
   (window as any).__maps = { view, cells, redraw, screen: (lat: number, lon: number) => [X(lon), Y(lat)] };

@@ -2,6 +2,8 @@
  * The whole railway on one page: every running line in its colour, the stations, and where the trains are now.
  * Drag to move about it, turn the wheel to look closer, click a station to go there.
  */
+import { gestures } from './gestures';
+import { LITE } from './lite';
 import type { Point, Track } from './track';
 import { lineColor, type Train } from './train';
 
@@ -31,27 +33,29 @@ export class RouteMap {
     // the station under the mouse: the nearest of those whose dot or name is there
     const under = (x: number, y: number) => this.spots.filter(({ box }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3])
       .sort((a, b) => Math.hypot(a.box[0] + 8 - x, a.box[1] + 8 - y) - Math.hypot(b.box[0] + 8 - x, b.box[1] + 8 - y))[0];
-    let moved = 0;
-    canvas.addEventListener('pointerdown', () => (moved = 0));
-    canvas.addEventListener('pointerup', (e) => {
-      const hit = e.button === 0 && moved < 5 && under(e.offsetX, e.offsetY);
-      if (hit) this.onPick?.(hit.name);
+    gestures(canvas, {
+      drag: (dx, dy) => {
+        this.centre.x -= dx / this.scale();
+        this.centre.z -= dy / this.scale();
+      },
+      pinch: (factor, x, y) => closer(factor, x, y),
+      tap: (x, y) => {
+        const hit = under(x, y);
+        if (hit) this.onPick?.(hit.name);
+      },
     });
     canvas.addEventListener('pointermove', (e) => {
       canvas.style.cursor = e.buttons & 1 ? 'grabbing' : under(e.offsetX, e.offsetY) ? 'pointer' : 'grab';
-      if (!(e.buttons & 1)) return;
-      moved += Math.abs(e.movementX) + Math.abs(e.movementY);
-      this.centre.x -= e.movementX / this.scale();
-      this.centre.z -= e.movementY / this.scale();
     });
-    canvas.addEventListener('wheel', (e) => {
-      // closer or farther about the point under the mouse
-      const x = e.offsetX - canvas.clientWidth / 2, z = e.offsetY - (canvas.clientHeight + TOP) / 2, before = this.scale();
-      this.zoom = Math.max(1, Math.min(12, this.zoom * Math.exp(-e.deltaY * 0.0012)));
+    /** Closer or farther about a point of the canvas. */
+    const closer = (factor: number, px: number, py: number) => {
+      const x = px - canvas.clientWidth / 2, z = py - (canvas.clientHeight + TOP) / 2, before = this.scale();
+      this.zoom = Math.max(1, Math.min(12, this.zoom * factor));
       const k = 1 / before - 1 / this.scale();
       this.centre.x += x * k;
       this.centre.z += z * k;
-    }, { passive: true });
+    };
+    canvas.addEventListener('wheel', (e) => closer(Math.exp(-e.deltaY * 0.0012), e.offsetX, e.offsetY), { passive: true });
   }
 
   get open() {
@@ -136,7 +140,8 @@ export class RouteMap {
     dot(player, 8, '#ff3b30');
 
     g.fillStyle = 'rgba(255,255,255,0.75)';
-    g.fillText('赤: 自分の列車　小さい丸: 他の列車　点線の枠: 取り込んだ範囲　駅をクリックでそこへ移動　ドラッグで移動、ホイールで拡大縮小　M: 閉じる', 16, h - 18);
+if (LITE) g.fillText('駅をタップでそこへ移動　2本指で拡大縮小', 16, h - 40);
+    else g.fillText('赤: 自分の列車　小さい丸: 他の列車　点線の枠: 取り込んだ範囲　駅をクリックでそこへ移動　ドラッグで移動、ホイールで拡大縮小　M: 閉じる', 16, h - 18);
     g.fillText('↑ 北', 16, 70);
   }
 }

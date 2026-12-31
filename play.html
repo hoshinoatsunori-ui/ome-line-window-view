@@ -2,8 +2,10 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Railway Map</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="車窓さんぽ" />
+    <title>青梅線 車窓さんぽ</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #10141c; color: #fff; font: 14px/1.6 'Yu Gothic UI', Meiryo, sans-serif; }
       canvas { display: block; width: 100%; height: 100%; }
@@ -37,6 +39,47 @@
       #sight { left: 50%; top: 156px; transform: translateX(-50%); font-size: 20px; font-weight: 700; white-space: nowrap; background: rgba(22, 74, 40, 0.88); border: 1px solid #8fd6a4; }
       #sight[hidden] { display: none; }
       #load { position: fixed; inset: 0; display: grid; place-items: center; background: #10141c; }
+      #credit a { color: inherit; }
+      .fingers { display: none; }
+      #top button[hidden] { display: none; }
+      #again { position: fixed; inset: 0; z-index: 9; border: 0; background: rgba(16, 20, 28, 0.92); color: #fff; font: inherit; font-size: 18px; }
+      /* phones and tablets (src/lite.ts) */
+      .touch { --l: max(10px, env(safe-area-inset-left)); --r: max(10px, env(safe-area-inset-right)); --t: max(8px, env(safe-area-inset-top)); --b: max(8px, env(safe-area-inset-bottom)); font-family: -apple-system, 'Hiragino Sans', sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      .touch canvas { touch-action: none; }
+      .touch button { touch-action: manipulation; }
+      .touch .fingers { display: inline-block; }
+      .touch #help, .touch #clock { display: none; }
+      .touch #top { left: var(--l); top: var(--t); padding: 0; background: none; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(430px, calc(100vw - var(--l) - var(--r))); }
+      .touch #top select, .touch #top button { margin: 0; min-height: 44px; padding: 0 10px; background: rgba(12, 16, 24, 0.8); }
+      .touch #top select { font-size: 16px; max-width: 96px; }
+      .touch #top button { font-size: 13px; }
+      .touch #top:not(.open) #more ~ button { display: none; }
+      .touch #next { left: var(--l); top: calc(var(--t) + 50px); transform: none; padding: 4px 10px; font-size: 13px; }
+      .touch #next b { font-size: 17px; }
+      .touch #top.open ~ #next, .touch #top.open ~ #wild { display: none; }
+      .touch #wild { right: var(--r); top: calc(var(--t) + 88px); padding: 4px 10px; }
+      .touch #wild span { margin-left: 3px; }
+      .touch #sight { top: calc(var(--t) + 146px); font-size: 17px; }
+      .touch #toast { top: calc(var(--t) + 190px); width: max-content; max-width: 80vw; white-space: normal; text-align: center; box-sizing: border-box; }
+      .touch #minimap { left: var(--l); bottom: calc(var(--b) + 14px); width: 104px; height: 104px; }
+      .touch #pads { position: fixed; right: var(--r); bottom: calc(var(--b) + 14px); display: grid; grid-template-columns: 76px 76px; gap: 8px; }
+      .touch #pads button { height: 52px; border-radius: 10px; border: 1px solid #6b7488; background: rgba(12, 16, 24, 0.75); color: #fff; font: inherit; font-weight: 700; }
+      .touch #pads button:active { background: #44506a; }
+      .touch #pads #faster { grid-column: 2; grid-row: 1; border-color: #7be3a6; }
+      .touch #pads #slower { grid-column: 2; grid-row: 2; border-color: #ffd23c; }
+      .touch #pads #stop { grid-column: 1; grid-row: 2; border-color: #ff8a80; }
+      .touch #gauge { right: var(--r); bottom: calc(var(--b) + 136px); min-width: 0; width: 132px; padding: 4px 14px; }
+      .touch #speed { font-size: 26px; }
+      .touch #notch { font-size: 15px; line-height: 1.3; }
+      .touch #line { display: none; }
+      .touch #mode { font-size: 11px; padding: 0 6px; }
+      .touch #credit { right: auto; top: auto; left: 50%; bottom: 0; transform: translateX(-50%); white-space: nowrap; z-index: 2; }
+      @media (min-width: 600px) {
+        .touch #wild, .touch #top.open ~ #wild { display: block; top: var(--t); }
+        .touch #sight { top: calc(var(--t) + 56px); }
+        .touch #toast { top: calc(var(--t) + 104px); }
+        .touch #gauge { right: calc(var(--r) + 172px); bottom: calc(var(--b) + 14px); }
+      }
     </style>
   </head>
   <body>
@@ -53,10 +96,15 @@
       <select id="station"></select>
       <button id="auto">自動運転: 切 (V)</button>
       <button id="camera">視点: 前面 (C)</button>
+      <button id="more" class="fingers">その他</button>
       <button id="minimode">ミニマップ: 線路図 (K)</button>
       <button id="mapkey">路線図 (M)</button>
       <button id="mapsButton">地図</button>
-      <button id="edit">編集ページ</button>
+      <button id="sound" class="fingers"></button>
+      <button id="weather" class="fingers">天気を変える</button>
+      <button id="hour" class="fingers">時刻を進める</button>
+      <button id="turn" class="fingers">向きを変える</button>
+      <button id="edit" hidden>編集ページ</button>
     </div>
     <div class="box" id="next"></div>
     <div class="box" id="clock"></div>
@@ -64,12 +112,17 @@
     <div class="box" id="toast" hidden></div>
     <div class="box" id="sight" role="status" hidden></div>
     <div class="box" id="gauge"><div id="mode"></div><div id="notch"></div><div id="speed"></div><div id="line"></div></div>
+    <div id="pads" class="fingers">
+      <button id="stop">非常</button>
+      <button id="slower">ブレーキ</button>
+      <button id="faster">加速</button>
+    </div>
     <canvas id="minimap" title="クリックで路線図"></canvas>
     <div class="box" id="help">
       ↑ / W: 加速　↓ / S: ブレーキ　Space: 非常ブレーキ　R: 向きを変える（停車中）　M: 路線図　K: ミニマップ<br />
       A / D: 分岐で左・右　C: 視点　V: 自動運転（指定した区間内）　N: 音　T: 時間を進める　Y: 天気　H: この説明を隠す
     </div>
-    <div id="credit">地理院タイル ・ © OpenStreetMap contributors</div>
+    <div id="credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a> ・ <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
     <canvas id="routemap" hidden></canvas>
     <div id="load">読み込み中…</div>
     <script type="module" src="/src/main.ts"></script>

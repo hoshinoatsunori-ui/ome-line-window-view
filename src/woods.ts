@@ -5,10 +5,12 @@
  */
 import * as THREE from './engine';
 import { mergeGeometries } from './engine';
+import { LITE } from './lite';
 import { CONIFER, OPEN, chance, wooded } from './land';
 
-const STEP = 7.5; // metres between trees near the track
-const CLOSE = 130; // that near it; further out they are fewer and larger
+const STEP = LITE ? 9 : 7.5; // metres between trees near the track
+const CLOSE = LITE ? 80 : 130; // that near it; further out they are fewer and larger
+const THIN = LITE ? 3 : 2; // further out, one tree in so many each way
 const BANK = 45; // the bank below the line where trees are kept low
 
 export interface Site {
@@ -75,7 +77,7 @@ export class Woods {
         let far = Infinity;
         for (const [px, pz] of site.line) far = Math.min(far, (px - x) ** 2 + (pz - z) ** 2);
         const close = far < CLOSE * CLOSE;
-        if (wood && !close && (i % 2 || j % 2)) continue;
+        if (wood && !close && (i % THIN || j % THIN)) continue;
         const kind = wood && at(4) < (cover === CONIFER ? 0.95 : 0.55) ? 0 : 1;
         let h = (kind ? 7 + at(5) * 6 : 11 + at(5) * 9) * (close ? 1 : 1.25);
         const near = site.track(x, z, BANK), y = site.ground(x, z);
@@ -86,7 +88,7 @@ export class Woods {
         }
         if (site.taken(x, z)) continue;
         const colors = kind ? LEAVES : CEDARS;
-        trees[kind].push({ x, y: y - 0.4, z, h, w: h * (1.05 + at(6) * 0.45) * (close ? 1 : 1.55), turn: at(7) * 6.3, color: colors[Math.floor(at(8) * colors.length)] });
+        trees[kind].push({ x, y: y - 0.4, z, h, w: h * (1.05 + at(6) * 0.45) * (close ? 1 : LITE ? 2 : 1.55), turn: at(7) * 6.3, color: colors[Math.floor(at(8) * colors.length)] });
       }
     const place = new THREE.Object3D(), color = new THREE.Color();
     return trees.flatMap((list, kind) => {
@@ -100,7 +102,8 @@ export class Woods {
         mesh.setMatrixAt(n, place.matrix);
         mesh.setColorAt(n, color.setHex(t.color));
       });
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = !LITE;
+      mesh.receiveShadow = true;
       return [mesh];
     });
   }
