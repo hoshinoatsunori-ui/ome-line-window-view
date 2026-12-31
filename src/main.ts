@@ -10,6 +10,7 @@ import { ALL_KINDS, Animals } from './animals';
 import { Depot } from './depot';
 import { Fuji } from './fuji';
 import { loadArea } from './world';
+import { Crossings } from './crossings';
 import { RoadCars } from './roadcars';
 import { MiniMap, MINIMAP_MODES } from './minimap';
 import { loadEdits, toLocal } from './edits';
@@ -46,7 +47,9 @@ async function main() {
   scene.add(scenery.group);
   const traffic = new Traffic(track);
   scene.add(traffic.group);
-  const roadCars = new RoadCars(roadNet, (...at) => scenery.roadHeight(...at));
+  const crossings = new Crossings(track, roadNet, (...at) => scenery.roadHeight(...at));
+  scene.add(crossings.group);
+  const roadCars = new RoadCars(roadNet, (...at) => scenery.roadHeight(...at), crossings);
   scene.add(roadCars.group);
   const animals = new Animals(area, track, scenery);
   scene.add(animals.group);
@@ -438,8 +441,10 @@ async function main() {
       list.value = there;
     }
     traffic.update(dt, train);
-    // where the trains are, for the cars to wait at crossings
-    const bodies = [train, ...traffic.trains.map((t) => t.train)].flatMap((t) =>
+    const running = [train, ...traffic.trains.map((t) => t.train)];
+    crossings.update(dt, running);
+    // where the trains are, for the cars to keep clear of them
+    const bodies = running.flatMap((t) =>
       Array.from({ length: Math.ceil(t.length / 4) + 1 }, (_v, i) => t.along(Math.min(t.length, i * 4), { x: 0, y: 0, z: 0 })));
     roadCars.update(dt, train.along(train.length / 2, { x: 0, y: 0, z: 0 }), bodies, env.night);
     // the car the eye is in is not drawn
@@ -471,7 +476,7 @@ async function main() {
   if (LITE && shuttle) setView(6), setAuto(true);
   requestAnimationFrame(frame);
   $('load').remove();
-  (window as any).__rail = { track, traffic, roadCars, depot, scenery, animals, area, env, camera, setView, setAuto, get train() { return train; } };
+  (window as any).__rail = { track, traffic, crossings, roadCars, depot, scenery, animals, area, env, camera, setView, setAuto, get train() { return train; } };
 }
 
 main().catch((err) => ($('load').textContent = String(err.message ?? err)));

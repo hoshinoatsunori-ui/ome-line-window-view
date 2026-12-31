@@ -177,6 +177,11 @@ export class Train {
     return this.head;
   }
 
+  /** Move a place on the way this train will take, over the points as they are set; false at the end of the track. */
+  goOn(spot: Spot, metres: number) {
+    return this.track.advance(spot, metres, this.steer);
+  }
+
   /** Where the middle of the train is on the track: stations are measured from here, as the middle calls at the mark. */
   get middle(): Spot {
     const d = this.travelled - this.length / 2;
