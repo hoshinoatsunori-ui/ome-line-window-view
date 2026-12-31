@@ -7,7 +7,7 @@ import { CLAT, CLON, FIRST_START, HILLS_START, cellKey, cellsMiddle, chosenStart
 import { CAR_COUNTS, LONG_COUNTS, LONG_SPEEDS, TRAIN_COLORS, TRAIN_SPEEDS, byShinkansen, longCars, longSpeed, setTrainCars, setTrainColor, setTrainSpeed, trainCars, trainColor, trainSpeed } from './color';
 import { gestures } from './gestures';
 import { LITE } from './lite';
-import { along, cellsAlong, findRoute, preferred, stationsAlong, type Route } from './route';
+import { along, cellsAlong, findRoute, preferred, shownLine, stationsAlong, type Route } from './route';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** A grid square, in degrees: 10 x 10 cells, about 20 km each way. The same numbers are in tools/fetch_area.py. */
@@ -146,7 +146,7 @@ async function main() {
       : !chosen.length ? '駅をクリックしてください。線路がない所は、マス目をクリックすると取得します。'
         : full ? '続けて駅をクリックすると、そこが行き先になり、前の駅は経由駅になります。選んだ駅をもう一度クリックすると外れます。' : ready() ? 'ここから走れます。行き先の駅も選べます。' : '行き先の駅をクリックしてください。';
     let text = chosen.map((s) => s.name).join(' → ');
-    if (full && route) text += `\n${route.names.join('、') || '線路'}　約${route.km.toFixed(1)}km\n${need ? `線路沿いの未取得 ${need} マス` : '取得済み'}`;
+    if (full && route) text += `\n${[...new Set(route.names.map(shownLine))].join('、') || '線路'}　約${route.km.toFixed(1)}km\n${need ? `線路沿いの未取得 ${need} マス` : '取得済み'}`;
     else if (full) text += lacking.length ? `\n間の線路が未取得です（大きいマス ${lacking.length} 個）。間のマス目をクリックして取得してください。` : '\n線路でつながる経路が見つかりません。間の大きいマスを増やしてください。';
     if (need > MAX_CELLS) text += `\n離れすぎです。${MAX_CELLS}マスまでになるように選んでください。`;
     if (!server && need) text += '\nこの公開版で走れるのは、緑の駅の間だけです。';

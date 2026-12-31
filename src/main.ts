@@ -4,6 +4,7 @@ import { chosenStart, currentStart } from './cells';
 import { Sound } from './sound';
 import { longCars, longSpeed, trainCars, trainColor, trainSpeed } from './color';
 import { gestures } from './gestures';
+import { shownLine } from './route';
 import { LITE, hasServer } from './lite';
 import { ALL_KINDS, Animals } from './animals';
 import { Depot } from './depot';
@@ -409,7 +410,7 @@ async function main() {
   const hud = () => {
     $('speed').textContent = `${Math.round(train.speed * 3.6)} km/h`;
     $('notch').textContent = train.notch > 0 ? `力行 P${train.notch}` : train.notch < 0 ? (train.notch === -BRAKE ? '非常 / B8' : `ブレーキ B${-train.notch}`) : '惰行 N';
-    $('line').textContent = train.name;
+    $('line').textContent = shownLine(train.name);
     $('mode').textContent = train.auto ? (shuttle ? '自動運転（往復）' : '自動運転') : '手動運転';
     $('mode').classList.toggle('on', train.auto);
     $('clock').textContent = `${env.clock}　${WEATHER_LABEL[env.weather]}`;

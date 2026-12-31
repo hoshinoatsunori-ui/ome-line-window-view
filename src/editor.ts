@@ -6,6 +6,7 @@ import { loadArea } from './world';
 import { loadEdits, localRoad, roadRaise, toGlobal, toLocal, type Edits, type RailEdit, type RailKind, type RoadEdit, type RoadKind } from './edits';
 import { Preview } from './preview';
 import { Track, type Edge } from './track';
+import { shownLine } from './route';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const NEAR = 0.35; // pixels a metre from which buildings and roads are drawn
@@ -235,7 +236,7 @@ async function main() {
   const list = () => {
     const only = covering();
     const items: { text: string; at: [number, number]; drop: () => void; shown: boolean }[] = [
-      ...edits.rail.map((e: RailEdit, i) => ({ shown: !only || only.rail(e), text: `線路 ${e.name || '(名前なし)'} ${e.length}m → ${NAMES[e.kind]}${e.height ? ` ${e.height}m` : ''}`, at: e.at, drop: () => void edits.rail.splice(i, 1) })),
+      ...edits.rail.map((e: RailEdit, i) => ({ shown: !only || only.rail(e), text: `線路 ${shownLine(e.name) || '(名前なし)'} ${e.length}m → ${NAMES[e.kind]}${e.height ? ` ${e.height}m` : ''}`, at: e.at, drop: () => void edits.rail.splice(i, 1) })),
       ...edits.road.map((e: RoadEdit, i) => ({ shown: !only || only.road(e), text: `道路 ${e.length}m → ${NAMES[e.kind]}${e.height ? ` ${e.height}m` : ''}`, at: e.at, drop: () => void edits.road.splice(i, 1) })),
       ...edits.removed.map((at, i) => ({ shown: !only, text: '建物を消す', at, drop: () => void edits.removed.splice(i, 1) })),
     ];
@@ -295,7 +296,7 @@ async function main() {
     $('hint').textContent = mode === 'remove' ? '建物をクリックすると消えます。もう一度クリックすると戻ります。' : mode === 'cut' ? '線路か道路をクリックすると区切りが入ります。区切りをもう一度クリックすると消えます。' : picked ? '水色の部分の高さを選んでください。' : '線路か道路をクリックしてください。区切りから区切り（または分岐）までが選ばれます。';
     if (!picked) return;
     const rail = 'rail' in picked;
-    $('what').textContent = 'rail' in picked ? `線路 ${picked.rail.edge.name || '(名前なし)'}　約${picked.rail.length}m` : `道路　約${picked.road.length}m`;
+    $('what').textContent = 'rail' in picked ? `線路 ${shownLine(picked.rail.edge.name) || '(名前なし)'}　約${picked.rail.length}m` : `道路　約${picked.road.length}m`;
     $('railKinds').hidden = $('wideBox').hidden = !rail;
     $('roadKinds').hidden = $('wideRoadBox').hidden = rail;
     // the usual height is not the same for track and road
