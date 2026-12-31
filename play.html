@@ -36,7 +36,8 @@
       #wild b { font-size: 14px; }
       #wild span { margin-left: 6px; opacity: 0.35; }
       #wild span.met { opacity: 1; }
-      #sight { left: 50%; top: 156px; transform: translateX(-50%); font-size: 20px; font-weight: 700; white-space: nowrap; background: rgba(22, 74, 40, 0.88); border: 1px solid #8fd6a4; }
+      #sight { left: 50%; top: 156px; transform: translateX(-50%); font-size: 20px; font-family: inherit; font-weight: 700; white-space: nowrap; color: #fff; cursor: pointer; background: rgba(22, 74, 40, 0.88); border: 1px solid #8fd6a4; }
+      #sight small { margin-left: 12px; padding: 2px 10px; border-radius: 99px; background: #8fd6a4; color: #10301b; font-size: 0.75em; }
       #sight[hidden] { display: none; }
       #load { position: fixed; inset: 0; display: grid; place-items: center; background: #10141c; }
       #credit a { color: inherit; }
@@ -59,7 +60,7 @@
       .touch #top.open ~ #next, .touch #top.open ~ #wild { display: none; }
       .touch #wild { right: var(--r); top: calc(var(--t) + 88px); padding: 4px 10px; }
       .touch #wild span { margin-left: 3px; }
-      .touch #sight { top: calc(var(--t) + 146px); font-size: 17px; }
+      .touch #sight { top: calc(var(--t) + 146px); font-size: 17px; min-height: 48px; }
       .touch #toast { top: calc(var(--t) + 190px); width: max-content; max-width: 80vw; white-space: normal; text-align: center; box-sizing: border-box; }
       .touch #minimap { left: var(--l); bottom: calc(var(--b) + 14px); width: 104px; height: 104px; }
       .touch #pads { position: fixed; right: var(--r); bottom: calc(var(--b) + 14px); display: grid; grid-template-columns: 76px 76px; gap: 8px; }
@@ -110,7 +111,7 @@
     <div class="box" id="clock"></div>
     <div class="box" id="wild"></div>
     <div class="box" id="toast" hidden></div>
-    <div class="box" id="sight" role="status" hidden></div>
+    <div role="status"><button class="box" id="sight" hidden><span id="sightName"></span><small>見る ›</small></button></div>
     <div class="box" id="gauge"><div id="mode"></div><div id="notch"></div><div id="speed"></div><div id="line"></div></div>
     <div id="pads" class="fingers">
       <button id="stop">非常</button>

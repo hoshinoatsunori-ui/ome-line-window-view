@@ -121,7 +121,7 @@ interface Beast {
 }
 
 /** A place where animals may be. */
-interface Place {
+export interface Place {
   x: number;
   z: number;
   /** The place on the track it is seen from. */
@@ -152,7 +152,7 @@ export class Animals {
   private near = new Map<string, Place[]>(); // by 100 m square, for keeping trees out
   private time = 0;
   /** Called when animals come in sight ahead: the kind, how many, and on which side of the train (1 right, -1 left). */
-  onSight: (kind: Kind, count: number, side: number) => void = () => {};
+  onSight: (kind: Kind, count: number, side: number, place: Place) => void = () => {};
   onMeet: (kind: Kind) => void = () => {};
 
   constructor(private area: Area, track: Track, private scenery: Scenery) {
@@ -301,6 +301,14 @@ export class Animals {
     return best;
   }
 
+  /** Where to look for the animals of one place, or null once they are gone or left behind. */
+  sightOf(p: Place, at: { x: number; z: number }, heading: { x: number; z: number }) {
+    const b = p.beasts[0]?.group.position;
+    if (!b) return null;
+    const vx = b.x - at.x, vz = b.z - at.z, d = Math.hypot(vx, vz);
+    return vx * heading.x + vz * heading.z > -d * 0.6 ? { x: b.x, y: b.y + 0.8, z: b.z, d } : null;
+  }
+
   /** Whether no ground stands between a passenger and an animal. */
   private seen(at: { x: number; y: number; z: number }, b: Beast) {
     const from = at.y + 2.7, to = b.group.position.y + 0.8;
@@ -329,7 +337,7 @@ export class Animals {
       const along = vx * train.hx + vz * train.hz, side = Math.sign(vz * train.hx - vx * train.hz);
       if (!p.told && !train.under && along > PASSED && along < SPOTTED && train.speed > 1 && Math.abs(vz * train.hx - vx * train.hz) < 130) {
         p.told = true;
-        this.onSight(p.kind, p.beasts.length, side);
+        this.onSight(p.kind, p.beasts.length, side, p);
       }
       if (!p.met && !train.under && d < Math.max(COUNTED, Math.hypot(p.x - p.tx, p.z - p.tz) + 25)) {
         p.met = true;
