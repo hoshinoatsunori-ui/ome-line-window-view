@@ -131,14 +131,22 @@ export class Scenery {
   }
 
   /**
-   * On which side of a piece of track its platform goes and how wide it is there, or null for none: on the left where it
-   * can, as trains here keep left, narrowed to stay clear of the trains on a neighbouring track.
+   * On which side of a piece of track its platform goes and how wide it is there, or null for none: where the station
+   * has it, or else on the left where it can, as trains here keep left. It is narrowed to stay clear of the trains on a
+   * neighbouring track, and one shared with that track reaches half way to it.
    */
   private platformAt(e: Edge, k: number) {
-    if (k + 1 >= e.x.length || !e.bays.some((q) => Math.abs(e.s[k] - q.s) <= platformHalf(e))) return null;
+    const bay = k + 1 < e.x.length && e.bays.find((q) => Math.abs(e.s[k] - q.s) <= platformHalf(e));
+    if (!bay || bay.side === 0) return null;
     let best: { side: number; width: number } | null = null;
-    for (const side of [1, -1]) {
-      const room = this.room(e, k, side);
+    for (const side of bay.side ? [bay.side] : [1, -1]) {
+      const room = this.room(e, k, side, bay.gap ? 20 : 8);
+      if (bay.gap && room < 20) {
+        // the other track's half meets this one
+        const half = room / 2 - PLATFORM_EDGE;
+        if (half >= 0.8) best = { side, width: half };
+        continue;
+      }
       // a tram stop is one size: it is there or it is not. A train reaches 1.5 m to each side of its track
       const width = e.tram ? (room >= 4.3 ? 1.6 : 0) : Math.min(2.8, room - 1.6 - PLATFORM_EDGE);
       if (width >= (e.tram ? 1.6 : 0.8) && (!best || width > best.width)) best = { side, width };
@@ -146,11 +154,11 @@ export class Scenery {
     return best;
   }
 
-  /** How far to one side of a piece of track the nearest other track at about its height comes (up to 8 m). */
-  private room(e: Edge, k: number, side: number) {
+  /** How far to one side of a piece of track the nearest other track at about its height comes, up to `most` metres. */
+  private room(e: Edge, k: number, side: number, most = 8) {
     const dx = e.x[k + 1] - e.x[k], dz = e.z[k + 1] - e.z[k], d = Math.hypot(dx, dz) || 1;
     const ax = dx / d, az = dz / d, nx = az * side, nz = -ax * side, mx = e.x[k] + dx / 2, mz = e.z[k] + dz / 2;
-    let room = 8;
+    let room = most;
     this.around(mx, mz, 30, ({ e: o, k: j }) => {
       if (o === e || j + 1 >= o.x.length || Math.abs(o.y[j] - e.y[k]) >= 3) return;
       // the part of the other piece that runs alongside this one, as distances along and across

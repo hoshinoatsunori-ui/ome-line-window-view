@@ -5,6 +5,7 @@
 import type { Area, Network } from './area';
 import { toLocal, type RailEdit } from './edits';
 import { round } from './round';
+import { shownLine } from './route';
 
 export const STEP = 5;
 const GRADE = 0.033;
@@ -24,6 +25,15 @@ const [BRIDGE, TUNNEL, EMBANKMENT, CUTTING, IS_VIADUCT, TRAM, STREET] = [1, 2, 4
 
 /** How far a platform reaches each way from a calling point: room for the six cars trains have. */
 export const PLATFORM_HALF = 61;
+const ISLAND = 8.5; // metres between two tracks from which there is a platform for both in between
+/**
+ * Platforms the tracks alone do not tell, looked up on the aerial photos of the Geospatial Information Authority: on the
+ * north or the south of the track, between it and the next, or none. By line (without its JR) and station.
+ */
+const LOOKED_UP: Record<string, Record<string, 'north' | 'south' | 'between' | 'none'>> = {
+  青梅線: { 河辺: 'south', 東青梅: 'south', 宮ノ平: 'between', 日向和田: 'south', 石神前: 'south', 軍畑: 'south', 沢井: 'south', 川井: 'north', 白丸: 'south' },
+  青梅短絡線: { 西立川: 'none' },
+};
 const SHINKANSEN_HALF = 201; // sixteen cars of 25 m
 export const platformHalf = (e: Edge) => (e.tram ? 12 : e.shinkansen ? SHINKANSEN_HALF : PLATFORM_HALF);
 export interface Edge {
@@ -50,8 +60,14 @@ export interface Edge {
    * The platforms along this edge, by the place of their middle measured along it: that may be before its start or past
    * its end, where the platform of a calling point on a neighbouring edge carries on over this one.
    */
-  bays: { s: number; name: string }[];
+  bays: Bay[];
 }
+
+/**
+ * `side` is where the platform is, seen from a towards b: 1 left, -1 right, 0 for a track without one, and nothing
+ * where the room beside the track is to decide. `gap` is how far the track on the platform's other side is, if any.
+ */
+export interface Bay { s: number; name: string; side?: 1 | -1 | 0; gap?: number }
 
 /** A place on the track, facing one way: `s` metres from node a, moving towards b when dir is 1. */
 export interface Spot { edge: Edge; s: number; dir: 1 | -1 }
@@ -517,17 +533,91 @@ export class Track {
   }
 
   /**
+   * On which side of the track the platform of each calling point is. Two tracks of a station next to each other with
+   * room between them share the one there, running lines before sidings. A siding that shares none has none.
+   */
+  private faces() {
+    const out = new Map<Edge['stops'][number], { side?: 1 | -1 | 0; gap?: number }>();
+    const p = { x: 0, y: 0, z: 0 }, q = { x: 0, y: 0, z: 0 };
+    const cells = new Map<string, [Edge, number][]>(), key = (x: number, z: number) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
+    for (const e of this.edges)
+      for (let k = 0; k + 1 < e.x.length; k++) (cells.get(key(e.x[k], e.z[k])) ?? cells.set(key(e.x[k], e.z[k]), []).get(key(e.x[k], e.z[k]))!).push([e, k]);
+    /** The next track to one side of a calling point: how far, and its own calling point for the same station. */
+    const next = (e: Edge, stop: Edge['stops'][number], side: 1 | -1) => {
+      this.point(e, Math.max(0, stop.s - 2), p);
+      this.point(e, Math.min(e.length, stop.s + 2), q);
+      const d = Math.hypot(q.x - p.x, q.z - p.z) || 1, dx = (q.x - p.x) / d, dz = (q.z - p.z) / d, x = (p.x + q.x) / 2, z = (p.z + q.z) / 2;
+      let gap = Infinity;
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++)
+          for (const [o, k] of cells.get(key(x + i * 40, z + j * 40)) ?? []) {
+            // one under a station's building may be a layer down on the map
+            if (o === e || Math.abs(o.level - e.level) > 1) continue;
+            const a = (o.x[k] - x) * dx + (o.z[k] - z) * dz, b = (o.x[k + 1] - x) * dx + (o.z[k + 1] - z) * dz;
+            if (a > 0 === b > 0) continue;
+            const t = a / (a - b), ox = o.x[k] + (o.x[k + 1] - o.x[k]) * t - x, oz = o.z[k] + (o.z[k + 1] - o.z[k]) * t - z;
+            const across = (ox * dz - oz * dx) * side; // to the left of (dx, dz) is (dz, -dx)
+            if (across > 1 && across < gap) gap = across;
+          }
+      return { gap, x, z, nx: dz * side, nz: -dx * side };
+    };
+    type Next = ReturnType<typeof next>;
+    const calls: { e: Edge; stop: Edge['stops'][number]; sides: Record<1 | -1, Next> }[] = [];
+    for (const e of this.edges)
+      if (!e.tram && !e.shinkansen) for (const stop of e.stops) calls.push({ e, stop, sides: { 1: next(e, stop, 1), [-1]: next(e, stop, -1) } as Record<1 | -1, Next> });
+    const pairs: { a: number; b: number; side: 1 | -1; back: 1 | -1; gap: number; rank: number }[] = [];
+    calls.forEach((c, a) => {
+      for (const side of [1, -1] as const) {
+        const { gap, x, z, nx, nz } = c.sides[side];
+        if (gap < (LOOKED_UP[shownLine(c.e.name)]?.[c.stop.name] === 'between' ? 5 : ISLAND) || gap > 20) continue;
+        calls.forEach((o, b) => {
+          if (b <= a || o.stop.name !== c.stop.name || o.e === c.e) return;
+          // the two may be marked some way apart along the platform
+          const ox = o.sides[1].x - x, oz = o.sides[1].z - z;
+          if (Math.hypot(ox, oz) > 110 || Math.abs(ox * nx + oz * nz - gap) > 4) return;
+          for (const back of [1, -1] as const)
+            if (Math.abs(o.sides[back].gap - gap) < 2.5 && nx * o.sides[back].nx + nz * o.sides[back].nz < 0)
+              pairs.push({ a, b, side, back, gap, rank: (c.e.main ? 0 : 1) + (o.e.main ? 0 : 1) });
+        });
+      }
+    });
+    pairs.sort((m, n) => m.rank - n.rank || m.gap - n.gap);
+    const done = new Set<number>();
+    const set = (i: number, side: 1 | -1, gap: number) => {
+      if (!done.has(i)) done.add(i), out.set(calls[i].stop, { side, gap });
+    };
+    for (const m of pairs) {
+      if ((done.has(m.a) && out.get(calls[m.a].stop)!.side !== m.side) || (done.has(m.b) && out.get(calls[m.b].stop)!.side !== m.back)) continue;
+      set(m.a, m.side, m.gap);
+      set(m.b, m.back, m.gap);
+    }
+    calls.forEach((c, i) => {
+      if (done.has(i)) return;
+      const known = LOOKED_UP[shownLine(c.e.name)]?.[c.stop.name];
+      if (known === 'none') return void out.set(c.stop, { side: 0 });
+      if (known === 'north' || known === 'south') return void out.set(c.stop, { side: c.sides[1].nz > 0 === (known === 'south') ? 1 : -1 });
+      if (!c.e.main && calls.some((o) => o.e.main && o.stop.name === c.stop.name)) out.set(c.stop, { side: 0 });
+      else if (c.sides[1].gap !== c.sides[-1].gap) out.set(c.stop, { side: c.sides[1].gap > c.sides[-1].gap ? 1 : -1 });
+    });
+    return out;
+  }
+
+  /**
    * A platform runs on each side of a calling point, however the track there is cut into pieces (the map often cuts it
    * right at the station): follow the track both ways and give the pieces reached their share of it.
    */
   private platforms() {
-    for (const e of this.edges) for (const q of e.stops) e.bays.push({ s: q.s, name: q.name });
+    const faces = this.faces();
+    for (const e of this.edges) for (const q of e.stops) e.bays.push({ s: q.s, name: q.name, ...faces.get(q) });
     for (const e of this.edges)
       for (const q of e.stops)
         for (const dir of [1, -1] as const) {
           const reach = platformHalf(e), spot: Spot = { edge: e, s: q.s, dir };
           for (let gone = 2; gone <= reach && this.advance(spot, 2); gone += 2) {
-            if (!spot.edge.bays.some((b) => b.name === q.name)) spot.edge.bays.push({ s: spot.s - spot.dir * gone, name: q.name });
+            if (!spot.edge.bays.some((b) => b.name === q.name)) {
+              const { side, gap } = faces.get(q) ?? {};
+              spot.edge.bays.push({ s: spot.s - spot.dir * gone, name: q.name, side: side && ((side * dir * spot.dir) as 1 | -1) || side, gap });
+            }
           }
         }
   }
