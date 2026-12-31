@@ -23,6 +23,7 @@ const COVERS = 50; // squares of land cover along a tile, about 10 m each
 const TINT: Record<number, [string, number]> = { [WOOD]: ['#465c2c', 0.62], [CONIFER]: ['#3d5229', 0.62], [OPEN]: ['#76904a', 0.4], [WATER]: ['#3f7077', 0.35] };
 const VERGE: [string, number] = ['#71874a', 0.5];
 const COTTAGE = 9; // metres: a four-cornered house no taller than this, with woods about, has a pitched roof
+const STEEP = 12; // and a narrow one whose measured height starts at the foot of a slope
 const TILES = [0x4a4e55, 0x3d4046, 0x5b4a3e, 0x6b3f33, 0x44566b]; // of its roof
 
 interface Sample { e: Edge; k: number }
@@ -806,7 +807,14 @@ export class Scenery {
       let lo = Infinity, cx = 0, cz = 0;
       for (let i = 0; i < n; i++) (cx += p[i * 2] / n), (cz += p[i * 2 + 1] / n), (lo = Math.min(lo, this.area.height(p[i * 2], p[i * 2 + 1])));
       if (this.removed.some(([x, z]) => Math.hypot(x - cx, z - cz) < 1)) continue;
-      const base = lo - 0.5, top = lo + b[0] / 10;
+      const base = lo - 0.5;
+      // the ridge of a cottage runs the long way, over the middle of the two short sides
+      const side = (i: number) => Math.hypot(p[((i + 1) % 4) * 2] - p[i * 2], p[((i + 1) % 4) * 2 + 1] - p[i * 2 + 1]);
+      const rise = n === 4 ? Math.min(3, (Math.min(side(0) + side(2), side(1) + side(3)) / 2) * 0.3) : 0;
+      // a measured height (below zero, see tools/fit_heights.py) goes up to the ridge, any other to the top of the walls
+      const tall = Math.abs(b[0]) / 10, walls = b[0] < 0 ? Math.max(tall * 0.6, tall - rise) : tall;
+      // one measured from the low side of a slope is taller for it
+      const limit = b[0] < 0 && rise < 1.8 ? STEEP : COTTAGE, cottage = n === 4 && walls + 0.5 < limit && this.rural(cx, cz), top = lo + (cottage ? walls : tall);
       // nothing may stand in the way of a train: station roofs and the like are left out
       let blocks = false;
       const clearOf = (x: number, z: number) =>
@@ -848,11 +856,10 @@ export class Scenery {
           }
         }
       }
-      if (n === 4 && top - base < COTTAGE && this.rural(cx, cz)) {
-        // the ridge runs the long way, over the middle of the two short sides
-        const c = [0, 1, 2, 3].map((i) => [p[i * 2], p[i * 2 + 1]]), side = (i: number) => Math.hypot(c[(i + 1) % 4][0] - c[i][0], c[(i + 1) % 4][1] - c[i][1]);
+      if (cottage) {
+        const c = [0, 1, 2, 3].map((i) => [p[i * 2], p[i * 2 + 1]]);
         const q = side(0) + side(2) >= side(1) + side(3) ? c : [c[1], c[2], c[3], c[0]], low = q.map(([x, z]) => [x, top, z]);
-        const across = Math.min(side(0) + side(2), side(1) + side(3)) / 2, up = top + Math.min(3, across * 0.3);
+        const up = b[0] < 0 ? lo + tall : top + rise;
         const r1 = [(q[1][0] + q[2][0]) / 2, up, (q[1][1] + q[2][1]) / 2], r0 = [(q[3][0] + q[0][0]) / 2, up, (q[3][1] + q[0][1]) / 2];
         const tile = new THREE.Color(TILES[Math.abs(Math.round(cx * 3 + cz * 5)) % TILES.length]);
         const face = (a: number[], b: number[], d: number[], paint: THREE.Color) => {

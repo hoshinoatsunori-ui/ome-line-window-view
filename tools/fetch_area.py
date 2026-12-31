@@ -12,7 +12,7 @@ A cell holds only what the map has: heights of track and road are worked out by 
 loads together (src/world.ts), so that they meet without a step.
   <i>_<j>.json       track ways, stations, what the track crosses, main roads (positions as latitude, longitude)
   <i>_<j>.dem        int16 little-endian, decimetres, DEM + 1 rows (south to north) of DEM + 1 samples
-  <i>_<j>.bld.json   buildings: [height dm, then latitude and longitude from the cell corner in 1e-6 degrees ...]
+  <i>_<j>.bld.json   buildings: [height dm (below zero: measured, see fit_heights.py), then latitude and longitude from the cell corner in 1e-6 degrees ...]
   <i>_<j>.land       uint8, what covers the ground: LAND rows (south to north) of LAND squares (see COVER)
   scenery.json       cells that have only .dem and .land: hills seen from the line, with no line of their own
 """
